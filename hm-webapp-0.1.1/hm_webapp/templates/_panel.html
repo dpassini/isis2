@@ -1,0 +1,51 @@
+<section>
+  <h2>Status</h2>
+  <p><span class="badge {{ h.state_class }}">{{ h.state }}</span>
+     <span class="muted">last contact {{ h.last_seen|ago }}{% if h.agent_last_seen %}, agent {{ h.agent_last_seen|ago }}{% endif %}</span></p>
+</section>
+
+<section>
+  <h2>Actions</h2>
+  {% if not actions %}
+    <p class="muted">Nothing queued yet.</p>
+  {% else %}
+  <div class="scroll">
+  <table>
+    <thead><tr><th>#</th><th>Action</th><th>Args</th><th>After</th><th>Status</th><th>Created</th><th>Detail</th><th></th></tr></thead>
+    <tbody>
+    {% for a in actions %}
+      <tr>
+        <td>{{ a.id }}</td>
+        <td>{{ a.action }}</td>
+        <td class="mono">{{ a.args_text or "-" }}</td>
+        <td>{{ a.after }}</td>
+        <td><span class="badge st-{{ a.status }}">{{ a.status }}</span></td>
+        <td>{{ a.created|ago }}</td>
+        <td>{{ a.detail or "" }}</td>
+        <td>
+          {% if a.status in ("queued", "dispatched", "running") %}
+          <form method="post" action="/actions/{{ a.id }}/cancel" class="inline">
+            <button class="small" type="submit">{{ "Cancel" if a.status == "queued" else "Mark failed" }}</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+</section>
+
+<section>
+  <h2>Events</h2>
+  {% if not events %}
+    <p class="muted">No events.</p>
+  {% else %}
+  <ul class="events">
+  {% for e in events %}
+    <li class="lv-{{ e.level }}"><span class="mono muted">{{ e.ts|dt }}</span> {{ e.message }}</li>
+  {% endfor %}
+  </ul>
+  {% endif %}
+</section>

@@ -1,0 +1,265 @@
+#!/bin/bash
+# hm-agent -- runs at boot inside the PXE-booted image.
+#
+# Kernel parameters (set by the web app's generated iPXE script):
+#   hm.server=<ip>      web app / nginx address            (required for anything but shell)
+#   hm.port=<port>      default 80
+#   hm.action=register|wait|shell|info|rescue|wipe|upload|download
+#   hm.action_id=<n>    queue id, used when reporting status
+#   hm.disk=/dev/sdX    hm.image=<name>
+#   hm.after=wait|reboot|poweroff    what to do after the action (default wait)
+#   hm.mac=<mac>        override the detected MAC (debugging)
+#
+# Flow: check in (send hardware inventory) -> run the cmdline action, if any ->
+# then poll the server for new work ("wait mode") until told otherwise.
+#
+# wipe/upload/download are still STUBS: they run the safety checks and print
+# what they would do. Nothing destructive happens yet.
+
+AGENT_VERSION="$(tr -d '[:space:]' < /etc/hm-version 2>/dev/null || true)"
+AGENT_VERSION="${AGENT_VERSION:-dev}"   # stamped into the image by build-image.sh
+set -u
+
+# ------------------------------------------------------------ parse cmdline
+declare -A P=()
+read -ra _args < "${HM_CMDLINE_FILE:-/proc/cmdline}"
+for arg in "${_args[@]}"; do
+  case "$arg" in
+    hm.*=*) k="${arg%%=*}"; P["${k#hm.}"]="${arg#*=}" ;;
+    hm.*)   P["${arg#hm.}"]=1 ;;
+  esac
+done
+
+SERVER="${P[server]:-}"
+PORT="${P[port]:-80}"
+ACTION="${P[action]:-shell}"
+ACTION_ID="${P[action_id]:-}"
+AFTER="${P[after]:-wait}"
+DISK="${P[disk]:-}"
+IMAGE="${P[image]:-}"
+POLL=5
+CUR_ID=""
+MAC=""
+
+declare -A R=()
+
+say() { echo "[hm-agent] $*"; }
+
+# ------------------------------------------------------------ helpers
+wait_for_network() {
+  [[ -n "${HM_TEST:-}" ]] && return 0
+  local i
+  for i in $(seq 1 60); do
+    ip -4 addr show scope global 2>/dev/null | grep -q 'inet ' && return 0
+    sleep 1
+  done
+  return 1
+}
+
+primary_iface() {
+  if [[ -n "$SERVER" ]]; then ip -o route get "$SERVER" 2>/dev/null
+  else ip -o -4 route show default 2>/dev/null; fi |
+    awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}'
+}
+
+# networkd doesn't write /etc/resolv.conf without systemd-resolved: build it from the lease.
+setup_dns() {
+  [[ -n "${HM_TEST:-}" ]] && return 0
+  local dns
+  dns="$(sed -n 's/^DNS=//p' /run/systemd/netif/leases/* 2>/dev/null | tr ' ' '\n' | sort -u)"
+  # shellcheck disable=SC2086
+  [[ -n "$dns" ]] && printf 'nameserver %s\n' $dns > /etc/resolv.conf
+  return 0
+}
+
+# api <endpoint> [extra curl args]  -> prints the response body
+api() {
+  local ep="$1"; shift
+  curl -fsS --max-time 15 -X POST "http://$SERVER:$PORT/api/agent/$ep" \
+    --data-urlencode "mac=$MAC" "$@"
+}
+
+# parse "key=value" lines into R[]
+parse_kv() {
+  R=()
+  local line k v
+  while IFS= read -r line; do
+    [[ "$line" == *=* ]] || continue
+    k="${line%%=*}"; v="${line#*=}"
+    [[ "$k" =~ ^[a-z_]+$ ]] && R[$k]="$v"
+  done <<<"$1"
+}
+
+report() {   # report <status> [detail]
+  local status="$1" detail="${2:-}"
+  say "status=$status ${CUR_ID:+action_id=$CUR_ID }${detail}"
+  [[ -n "$SERVER" ]] || return 0
+  local extra=()
+  [[ -n "$CUR_ID" ]] && extra=(--data-urlencode "action_id=$CUR_ID")
+  api status --data-urlencode "status=$status" --data-urlencode "detail=$detail" \
+    "${extra[@]}" >/dev/null 2>&1 || true
+}
+
+dmi() { dmidecode -s "$1" 2>/dev/null | grep -v '^#' | head -n1; }
+
+do_checkin() {
+  [[ -n "$SERVER" ]] || return 1
+  local cpu_model cpu_count mem_bytes disks nics resp
+  cpu_model="$(lscpu 2>/dev/null | awk -F: '/^Model name/ {gsub(/^[ \t]+/,"",$2); print $2; exit}')"
+  cpu_count="$(nproc --all 2>/dev/null || echo 0)"
+  mem_bytes="$(awk '/^MemTotal:/ {print $2*1024}' /proc/meminfo 2>/dev/null)"
+  disks="$(lsblk -J -b -d -e 7,1 -o NAME,SIZE,TYPE,MODEL,SERIAL,ROTA,TRAN 2>/dev/null)"
+  nics="$(ip -j addr show 2>/dev/null)"
+  resp="$(api checkin \
+      --data-urlencode "manufacturer=$(dmi system-manufacturer)" \
+      --data-urlencode "product=$(dmi system-product-name)" \
+      --data-urlencode "serial=$(dmi system-serial-number)" \
+      --data-urlencode "uuid=$(dmi system-uuid)" \
+      --data-urlencode "cpu_model=$cpu_model" \
+      --data-urlencode "cpu_count=$cpu_count" \
+      --data-urlencode "mem_bytes=${mem_bytes:-0}" \
+      --data-urlencode "disks=$disks" \
+      --data-urlencode "nics=$nics" \
+      --data-urlencode "agent_version=$AGENT_VERSION")" || return 1
+  parse_kv "$resp"
+  POLL="${R[poll]:-$POLL}"
+  say "checked in as '${R[name]:-?}' (host id ${R[host_id]:-?})"
+}
+
+# ------------------------------------------------------------ safety
+# 0 if $1 is a usable, unmounted whole-disk block device
+check_disk() {
+  local d="$1"
+  [[ -n "$d" ]] || { say "no disk given for '$ACTION'"; return 1; }
+  [[ -b "$d" ]] || { say "$d is not a block device"; return 1; }
+  [[ "$(lsblk -ndo TYPE "$d" 2>/dev/null)" == "disk" ]] || { say "$d is not a whole disk"; return 1; }
+  if lsblk -nr -o MOUNTPOINTS "$d" 2>/dev/null | grep -q '[^[:space:]]'; then
+    say "$d (or a partition on it) is mounted; refusing"; return 1
+  fi
+  return 0
+}
+
+# ------------------------------------------------------------ actions
+act_info() {
+  echo "----- system -----"; dmi system-manufacturer; dmi system-product-name; dmi system-serial-number
+  echo "----- cpu / memory -----"; lscpu 2>/dev/null | grep -E 'Model name|^CPU\(s\)'; free -h | head -n2
+  echo "----- disks -----"; lsblk -o NAME,SIZE,TYPE,MODEL,SERIAL,MOUNTPOINTS
+  echo "----- network -----"; ip -br addr
+  do_checkin || true        # refresh the stored inventory
+}
+
+act_rescue() {
+  vgchange -ay >/dev/null 2>&1 || true
+  say "Rescue mode. Disks:"
+  lsblk -o NAME,SIZE,TYPE,FSTYPE,LABEL,MOUNTPOINTS
+  say "Mount something with: mount /dev/sdXN /mnt"
+}
+
+act_wipe()     { check_disk "$DISK" || return 1; say "[stub] would wipe $DISK"; sleep 3; }
+act_upload()   { check_disk "$DISK" || return 1; [[ -n "$IMAGE" ]] || { say "image required"; return 1; }
+                 say "[stub] would read $DISK with partclone | zstd and upload as '$IMAGE'"; sleep 3; }
+act_download() { check_disk "$DISK" || return 1; [[ -n "$IMAGE" ]] || { say "image required"; return 1; }
+                 say "[stub] would download '$IMAGE' and write it to $DISK"; sleep 3; }
+
+# run_action <action> <id> <disk> <image>  -> returns 0 on success
+run_action() {
+  local act="$1"
+  CUR_ID="${2:-}"; DISK="${3:-}"; IMAGE="${4:-}"
+  ACTION="$act"
+  report running "$act"
+  local rc=0
+  case "$act" in
+    register|wait) ;;
+    shell)    say "shell is available on tty1 (automatic root login)" ;;
+    info)     act_info     || rc=$? ;;
+    rescue)   act_rescue   || rc=$? ;;
+    wipe)     act_wipe     || rc=$? ;;
+    upload)   act_upload   || rc=$? ;;
+    download) act_download || rc=$? ;;
+    *)        say "unknown action '$act'"; rc=2 ;;
+  esac
+  if (( rc == 0 )); then report done "$act"; else report failed "$act failed (exit $rc)"; fi
+  CUR_ID=""
+  return $rc
+}
+
+# apply_after <after> <rc>: failures never reboot or power off
+apply_after() {
+  local after="$1" rc="$2"
+  if (( rc != 0 )); then say "action failed; staying in the agent"; return 0; fi
+  case "$after" in
+    reboot)   say "rebooting in 5s";    sleep 5; if [[ -n "${HM_TEST:-}" ]]; then echo "TEST: reboot"; exit 0; fi; systemctl reboot; sleep 60 ;;
+    poweroff) say "powering off in 5s"; sleep 5; if [[ -n "${HM_TEST:-}" ]]; then echo "TEST: poweroff"; exit 0; fi; systemctl poweroff; sleep 60 ;;
+  esac
+}
+
+# ------------------------------------------------------------ wait mode
+handle_dispatch() {
+  # copy first: run_action may re-run do_checkin, which overwrites R[]
+  local a="${R[action]:-}" id="${R[action_id]:-}" d="${R[disk]:-}" i="${R[image]:-}" af="${R[after]:-wait}"
+  say "received work: $a${id:+ #$id} ${d:+disk=$d }${i:+image=$i }(after: $af)"
+  # defense in depth: the server validates too
+  if [[ ! "$a" =~ ^(wait|shell|info|rescue|wipe|upload|download)$ ]] \
+     || [[ -n "$d" && ! "$d" =~ ^/dev/[A-Za-z0-9._/-]+$ ]] \
+     || [[ -n "$i" && ! "$i" =~ ^[A-Za-z0-9._-]+$ ]] \
+     || [[ ! "$af" =~ ^(wait|reboot|poweroff)$ ]]; then
+    CUR_ID="$id"; report failed "rejected malformed work order"; CUR_ID=""; return
+  fi
+  run_action "$a" "$id" "$d" "$i"
+  apply_after "$af" $?
+}
+
+wait_loop() {
+  say "waiting for work (polling every ${POLL}s)"
+  local resp fail=0
+  while true; do
+    if resp="$(api next)"; then
+      (( fail > 0 )) && say "server reachable again"; fail=0
+      parse_kv "$resp"
+      POLL="${R[poll]:-$POLL}"
+      case "${R[action]:-none}" in
+        none)    ;;
+        checkin) do_checkin || true ;;
+        *)       handle_dispatch ;;
+      esac
+    else
+      (( fail == 0 )) && say "server unreachable, retrying"
+      fail=$((fail + 1))
+    fi
+    [[ -n "${HM_TEST_MAXPOLLS:-}" ]] && { HM_TEST_MAXPOLLS=$((HM_TEST_MAXPOLLS - 1)); (( HM_TEST_MAXPOLLS <= 0 )) && { say "test: poll limit"; exit 0; }; }
+    sleep "$POLL"
+  done
+}
+
+# ------------------------------------------------------------ main
+say "agent $AGENT_VERSION starting: action=$ACTION${ACTION_ID:+ #$ACTION_ID} after=$AFTER server=${SERVER:-none}"
+
+if wait_for_network; then setup_dns; else say "WARNING: no network address after 60s"; fi
+IFACE="$(primary_iface)"
+MAC="${P[mac]:-$(cat "/sys/class/net/${IFACE:-lo}/address" 2>/dev/null || echo unknown)}"
+say "interface=${IFACE:-?} mac=$MAC"
+
+if [[ -z "$SERVER" ]]; then
+  # standalone: no web app to talk to
+  run_action "$ACTION" "" "$DISK" "$IMAGE"
+  say "no hm.server given: standalone mode, nothing more to do"
+  exit 0
+fi
+
+until do_checkin; do
+  say "check-in failed, retrying in 5s"
+  sleep 5
+done
+
+rc=0
+case "$ACTION" in
+  register|wait)
+    [[ -n "$ACTION_ID" ]] && run_action "$ACTION" "$ACTION_ID" "" ""
+    ;;
+  *)
+    run_action "$ACTION" "$ACTION_ID" "$DISK" "$IMAGE"; rc=$?
+    apply_after "$AFTER" "$rc"
+    ;;
+esac
+
+wait_loop

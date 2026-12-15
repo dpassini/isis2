@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block head %}<meta http-equiv="refresh" content="10">{% endblock %}
+{% block content %}
+<h1>Hosts <span class="count">{{ hosts|length }}</span></h1>
+{% if not hosts %}
+  <p class="muted">No hosts yet. PXE-boot a machine on the provisioning network and it will appear here.</p>
+{% else %}
+<div class="scroll">
+<table>
+  <thead>
+    <tr><th>Name</th><th>MAC</th><th>IP</th><th>Hardware</th><th>State</th><th>Last seen</th><th>Default boot</th><th>Pending / active</th></tr>
+  </thead>
+  <tbody>
+  {% for h in hosts %}
+    <tr>
+      <td><a href="/hosts/{{ h.id }}">{{ h.name }}</a></td>
+      <td class="mono">{{ h.mac }}</td>
+      <td class="mono">{{ h.last_ip or "-" }}</td>
+      <td>{{ (h.manufacturer ~ " " ~ h.product)|trim or "-" }}</td>
+      <td><span class="badge {{ h.state_class }}">{{ h.state }}</span></td>
+      <td>{{ h.last_seen|ago }}</td>
+      <td>{{ h.default_boot }}</td>
+      <td>{% if h.active %}{{ h.active.action }} <span class="muted">({{ h.active.status }})</span>{% else %}-{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% endblock %}

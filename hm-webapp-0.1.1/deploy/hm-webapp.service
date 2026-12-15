@@ -1,0 +1,21 @@
+[Unit]
+Description=Host Manager web app
+After=network.target
+
+[Service]
+User=hm-webapp
+Group=hm-webapp
+WorkingDirectory=/opt/hm-webapp
+EnvironmentFile=/etc/hm-webapp.env
+# Listens on loopback only; nginx exposes the right parts on the right networks.
+ExecStart=/opt/hm-webapp/venv/bin/uvicorn hm_webapp.main:app --host 127.0.0.1 --port 8000
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/hm-webapp
+
+[Install]
+WantedBy=multi-user.target

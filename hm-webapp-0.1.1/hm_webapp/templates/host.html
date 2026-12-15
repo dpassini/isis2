@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+{% block title %}{{ h.name }} - Host Manager{% endblock %}
+{% block content %}
+<p><a href="/">&larr; All hosts</a></p>
+<h1>{{ h.name }} <span class="mono muted">{{ h.mac }}</span></h1>
+
+<div class="grid">
+<section>
+  <h2>Settings</h2>
+  <form method="post" action="/hosts/{{ h.id }}/settings">
+    <label>Name <input name="name" value="{{ h.name }}" required maxlength="63"></label>
+    <label>Default boot
+      <select name="default_boot">
+        <option value="local" {{ "selected" if h.default_boot == "local" }}>local disk (when nothing is queued)</option>
+        <option value="agent" {{ "selected" if h.default_boot == "agent" }}>agent, wait for work</option>
+      </select>
+    </label>
+    <label>Notes <textarea name="notes" rows="2" maxlength="1000">{{ h.notes }}</textarea></label>
+    <button type="submit">Save</button>
+  </form>
+</section>
+
+<section>
+  <h2>Queue an action</h2>
+  <form method="post" action="/hosts/{{ h.id }}/actions" id="actionform">
+    <label>Action
+      <select name="action" id="f_action">
+        {% for a in ACTIONS %}<option value="{{ a }}">{{ a }}</option>{% endfor %}
+      </select>
+    </label>
+    <label id="row_disk">Disk
+      {% if inv.disks %}
+      <select name="disk" id="f_disk">
+        {% for d in inv.disks %}
+        <option value="{{ d.path }}">{{ d.path }} - {{ d.size|human_bytes }} {{ d.model }}{% if d.serial %} ({{ d.serial }}){% endif %}</option>
+        {% endfor %}
+      </select>
+      {% else %}
+      <input name="disk" id="f_disk" placeholder="/dev/sda">
+      {% endif %}
+    </label>
+    <label id="row_image">Image name <input name="image" id="f_image" placeholder="win11-base"></label>
+    <label>When finished
+      <select name="after">
+        {% for a in AFTER_CHOICES %}<option value="{{ a }}">{{ a }}{{ " (stay in agent)" if a == "wait" }}</option>{% endfor %}
+      </select>
+    </label>
+    <button type="submit">Queue</button>
+    <p class="muted">If the host is waiting in the agent it starts within seconds. Otherwise it runs at the host's next PXE boot.</p>
+  </form>
+</section>
+</div>
+
+<div id="panel" data-url="/hosts/{{ h.id }}/panel">{% include "_panel.html" %}</div>
+
+<section>
+  <h2>Hardware</h2>
+  <p class="muted">Reported by the agent{% if h.agent_version %} (v{{ h.agent_version }}){% endif %}. {% if not h.checked_in %}Not yet inventoried.{% endif %}</p>
+  <dl>
+    <dt>Manufacturer / product</dt><dd>{{ (h.manufacturer ~ " " ~ h.product)|trim or "-" }}</dd>
+    <dt>Serial / UUID</dt><dd class="mono">{{ h.serial or "-" }} / {{ h.uuid or "-" }}</dd>
+    <dt>CPU</dt><dd>{{ inv.cpu_model or "-" }}{% if inv.cpu_count %} ({{ inv.cpu_count }} cores){% endif %}</dd>
+    <dt>Memory</dt><dd>{{ inv.mem_bytes|human_bytes }}</dd>
+    <dt>First seen</dt><dd>{{ h.first_seen|dt }}</dd>
+  </dl>
+  {% if inv.disks %}
+  <h3>Disks</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>Device</th><th>Size</th><th>Model</th><th>Serial</th><th>Type</th></tr></thead>
+    <tbody>{% for d in inv.disks %}
+      <tr><td class="mono">{{ d.path }}</td><td>{{ d.size|human_bytes }}</td><td>{{ d.model or "-" }}</td>
+          <td class="mono">{{ d.serial or "-" }}</td><td>{{ d.transport or "-" }}{{ ", HDD" if d.rotational else ", SSD/flash" }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% endif %}
+  {% if inv.nics %}
+  <h3>Network interfaces</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>Name</th><th>MAC</th><th>State</th><th>Addresses</th></tr></thead>
+    <tbody>{% for n in inv.nics %}
+      <tr><td>{{ n.name }}</td><td class="mono">{{ n.mac }}</td><td>{{ n.state }}</td><td class="mono">{{ n.addrs|join(", ") or "-" }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% endif %}
+</section>
+
+<section class="danger">
+  <h2>Remove host</h2>
+  <p class="muted">Removes the host, its history and queued actions. It is re-discovered the next time it PXE boots.</p>
+  <form method="post" action="/hosts/{{ h.id }}/delete" onsubmit="return confirm('Delete {{ h.name }}?')">
+    <button type="submit" class="small danger">Delete host</button>
+  </form>
+</section>
+
+<script>
+(function () {
+  var panel = document.getElementById('panel');
+  setInterval(function () {
+    fetch(panel.dataset.url, {credentials: 'same-origin'})
+      .then(function (r) { return r.ok ? r.text() : null; })
+      .then(function (t) { if (t) panel.innerHTML = t; })
+      .catch(function () {});
+  }, 5000);
+
+  var needDisk = {{ NEEDS_DISK|list|tojson }}, needImage = {{ NEEDS_IMAGE|list|tojson }};
+  var sel = document.getElementById('f_action');
+  function sync() {
+    document.getElementById('row_disk').style.display = needDisk.indexOf(sel.value) >= 0 ? '' : 'none';
+    document.getElementById('row_image').style.display = needImage.indexOf(sel.value) >= 0 ? '' : 'none';
+  }
+  sel.addEventListener('change', sync); sync();
+
+  document.getElementById('actionform').addEventListener('submit', function (e) {
+    if (sel.value === 'wipe') {
+      var d = document.getElementById('f_disk').value;
+      if (!confirm('ERASE ' + d + ' on {{ h.name }}? This cannot be undone.')) e.preventDefault();
+    }
+  });
+})();
+</script>
+{% endblock %}

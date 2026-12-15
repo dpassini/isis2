@@ -1,0 +1,124 @@
+#!/bin/bash
+# install.sh -- install or upgrade hm-webapp on Debian 13.
+#
+#   sudo ./install.sh
+#
+# Environment (all optional):
+#   PXE_IP=10.0.0.1            this server's address on the PXE network
+#   PXE_SUBNET=10.0.0.0/24     denied access to the admin UI
+#   UI_PORT=8080               admin UI port (management side)
+#
+# Safe to re-run: upgrades the code, keeps /var/lib/hm-webapp (database) and
+# /etc/hm-webapp.env (settings and UI password).
+
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+VERSION="$(tr -d '[:space:]' < "$HERE/VERSION")"
+PXE_IP="${PXE_IP:-10.0.0.1}"
+PXE_SUBNET="${PXE_SUBNET:-10.0.0.0/24}"
+UI_PORT="${UI_PORT:-8080}"
+
+PREFIX=/opt/hm-webapp
+DATA=/var/lib/hm-webapp
+ENVF=/etc/hm-webapp.env
+HTTP_ROOT=/srv/http
+
+log()  { echo -e "\n==> $*"; }
+warn() { echo "WARNING: $*" >&2; }
+die()  { echo "ERROR: $*" >&2; exit 1; }
+
+[[ $EUID -eq 0 ]] || die "Run as root (sudo)."
+command -v nginx >/dev/null || die "nginx not found. Run setup-pxe-server.sh first."
+
+log "Installing hm-webapp $VERSION"
+apt-get update -qq
+DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+  python3 python3-venv python3-pip curl openssl >/dev/null
+
+getent passwd hm-webapp >/dev/null || \
+  useradd --system --home-dir "$DATA" --shell /usr/sbin/nologin hm-webapp
+install -d -o hm-webapp -g hm-webapp -m 750 "$DATA"
+
+log "Copying application to $PREFIX"
+install -d "$PREFIX"
+rm -rf "$PREFIX/hm_webapp"
+cp -a "$HERE/hm_webapp" "$PREFIX/hm_webapp"
+cp -a "$HERE/VERSION" "$HERE/requirements.txt" "$PREFIX/"
+find "$PREFIX/hm_webapp" -name __pycache__ -prune -exec rm -rf {} +
+
+log "Python virtualenv and dependencies (needs internet)"
+[[ -x "$PREFIX/venv/bin/python" ]] || python3 -m venv "$PREFIX/venv"
+"$PREFIX/venv/bin/pip" install -q -r "$PREFIX/requirements.txt"
+
+NEWPASS=""
+if [[ ! -f "$ENVF" ]]; then
+  log "Creating $ENVF"
+  NEWPASS="$(head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 16)"
+  cat > "$ENVF" <<EOF
+HM_DB=$DATA/hm.db
+HM_SERVER_IP=$PXE_IP
+HM_HTTP_BASE=http://$PXE_IP
+HM_AGENT_PORT=80
+HM_UI_USER=admin
+HM_UI_PASSWORD=$NEWPASS
+EOF
+  chown root:hm-webapp "$ENVF"
+  chmod 640 "$ENVF"
+else
+  log "Keeping existing $ENVF"
+fi
+
+log "systemd service"
+install -m644 "$HERE/deploy/hm-webapp.service" /etc/systemd/system/hm-webapp.service
+systemctl daemon-reload
+systemctl enable hm-webapp >/dev/null 2>&1
+systemctl restart hm-webapp
+
+log "nginx"
+install -d /etc/nginx/snippets
+install -m644 "$HERE/deploy/nginx-pxe-snippet.conf" /etc/nginx/snippets/hm-webapp-pxe.conf
+SITE=/etc/nginx/sites-available/pxe
+if [[ -f "$SITE" ]]; then
+  if ! grep -q 'hm-webapp-pxe.conf' "$SITE"; then
+    sed -i '/autoindex on;/a\    include /etc/nginx/snippets/hm-webapp-pxe.conf;' "$SITE"
+    grep -q 'hm-webapp-pxe.conf' "$SITE" || warn "Could not patch $SITE; add 'include /etc/nginx/snippets/hm-webapp-pxe.conf;' to its server block."
+  fi
+else
+  warn "$SITE not found. Add 'include /etc/nginx/snippets/hm-webapp-pxe.conf;' to your PXE server block."
+fi
+sed "s|__PXE_SUBNET__|$PXE_SUBNET|g; s|__UI_PORT__|$UI_PORT|g" \
+  "$HERE/deploy/nginx-ui.conf.template" > /etc/nginx/conf.d/hm-webapp-ui.conf
+nginx -t
+systemctl reload nginx
+
+log "iPXE bootstrap script"
+if [[ -f "$HTTP_ROOT/boot.ipxe" && ! -f "$HTTP_ROOT/boot.ipxe.phase1" ]]; then
+  cp -a "$HTTP_ROOT/boot.ipxe" "$HTTP_ROOT/boot.ipxe.phase1"
+  echo "    saved the old script as boot.ipxe.phase1"
+fi
+sed "s|__SERVER_IP__|$PXE_IP|g" "$HERE/deploy/boot.ipxe" > "$HTTP_ROOT/boot.ipxe"
+chmod 644 "$HTTP_ROOT/boot.ipxe"
+
+log "Health check"
+ok=""
+for _ in $(seq 1 20); do
+  if curl -fsS http://127.0.0.1:8000/healthz >/dev/null 2>&1; then ok=1; break; fi
+  sleep 1
+done
+[[ -n "$ok" ]] || die "App did not come up. See: journalctl -u hm-webapp -n 50"
+curl -fsS http://127.0.0.1:8000/api/version; echo
+
+cat <<EOF
+
+hm-webapp $VERSION is running.
+
+  Admin UI : http://<this server's management IP>:$UI_PORT/     (addresses: $(hostname -I 2>/dev/null | xargs))
+  Login    : admin / ${NEWPASS:-(unchanged; see $ENVF)}
+  PXE side : http://$PXE_IP/boot  and  http://$PXE_IP/api/agent/*
+  Logs     : journalctl -fu hm-webapp
+  Database : $DATA/hm.db
+
+NEXT: the PXE image needs the matching agent (hm-agent 0.2.x). Rebuild it:
+      sudo ./build-image.sh agent
+EOF

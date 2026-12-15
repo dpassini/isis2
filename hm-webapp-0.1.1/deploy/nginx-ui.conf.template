@@ -1,0 +1,15 @@
+# hm-webapp admin UI. Reachable from your management network only:
+# the PXE subnet is explicitly denied.
+server {
+    listen __UI_PORT__;
+    server_name _;
+
+    deny __PXE_SUBNET__;
+    allow all;
+
+    location / {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+    }
+}

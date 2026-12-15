@@ -1,0 +1,9 @@
+#!ipxe
+# hm-webapp bootstrap. Tells the web app who we are; the app decides what to boot.
+# If the app is unreachable or fails, fall back to the local disk rather than hang.
+chain http://__SERVER_IP__/boot?mac=${net0/mac}&uuid=${uuid}&serial=${serial:uristring}&manufacturer=${manufacturer:uristring}&product=${product:uristring} || goto fallback
+exit
+:fallback
+echo hm-webapp unreachable or failed: booting local disk in 10s
+sleep 10
+exit
