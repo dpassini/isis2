@@ -157,27 +157,47 @@ act_rescue() {
 
 act_wipe()     { check_disk "$DISK" || return 1; say "[stub] would wipe $DISK"; sleep 3; }
 
-# POST raw body to /api/agent/upload/<artifact>?mac=&image=
-upload_stream() {
+# Small bodies (manifest.json): POST. Large partclone streams: PUT + curl -T (chunked read).
+# curl --data-binary @- buffers the entire stdin in RAM and will OOM on big disks.
+upload_finish() {
+  local artifact="$1" tmp="$2" code="$3"
+  local body
+  body="$(tr -d '\r\n' <"$tmp" | head -c 240)"
+  rm -f "$tmp"
+  if [[ "$code" != "200" ]]; then
+    say "upload $artifact failed: HTTP $code ${body:+(server: $body)}"
+    if [[ "$code" == "404" && "$body" == *'"Not Found"'* ]]; then
+      say "hint: upgrade hm-webapp to 0.1.10+ on $SERVER (sudo ./install.sh)"
+    elif [[ "$code" == "405" ]]; then
+      say "hint: hm-webapp needs PUT /api/agent/upload (0.1.10+)"
+    fi
+    return 1
+  fi
+  return 0
+}
+
+upload_manifest() {
   local artifact="$1" tmp body code
   tmp="$(mktemp)"
-  # Query params in the URL, body on stdin. Do not use curl -G: it appends the body to the URL.
   code="$(curl -sS --max-time 0 -o "$tmp" -w '%{http_code}' -X POST \
     --url "http://$SERVER:$PORT/api/agent/upload/${artifact}" \
     --url-query "mac=$MAC" \
     --url-query "image=$IMAGE" \
     -H "Content-Type: application/octet-stream" \
     --data-binary @-)" || code="000"
-  body="$(tr -d '\r\n' <"$tmp" | head -c 240)"
-  rm -f "$tmp"
-  if [[ "$code" != "200" ]]; then
-    say "upload $artifact failed: HTTP $code ${body:+(server: $body)}"
-    if [[ "$code" == "404" && "$body" == *'"Not Found"'* ]]; then
-      say "hint: upgrade hm-webapp to 0.1.2+ on $SERVER (sudo ./install.sh) and reload nginx"
-    fi
-    return 1
-  fi
-  return 0
+  upload_finish "$artifact" "$tmp" "$code"
+}
+
+# PUT + -T streams stdin without loading the whole image into curl's heap.
+upload_stream() {
+  local artifact="$1" tmp code
+  tmp="$(mktemp)"
+  code="$(curl -sS --max-time 0 -o "$tmp" -w '%{http_code}' -T - -X PUT \
+    --url "http://$SERVER:$PORT/api/agent/upload/${artifact}" \
+    --url-query "mac=$MAC" \
+    --url-query "image=$IMAGE" \
+    -H "Content-Type: application/octet-stream")" || code="000"
+  upload_finish "$artifact" "$tmp" "$code"
 }
 
 partclone_to_upload() {
@@ -193,7 +213,8 @@ partclone_to_upload() {
     return $?
   fi
   # partclone logs progress on stderr; keep stdout clean for the pipe
-  "$bin" -c -s "$dev" -o - 2>/dev/null | zstd -T0 -q -c | upload_stream "$artifact"
+  local zthreads="${HM_ZSTD_THREADS:-1}"
+  "$bin" -c -s "$dev" -o - 2>/dev/null | zstd "-T${zthreads}" -3 -q -c | upload_stream "$artifact"
 }
 
 act_upload() {
@@ -206,7 +227,7 @@ act_upload() {
   total="$(python3 -c "import json,sys; print(len(json.load(sys.stdin)['volumes']))" <<<"$manifest")"
   (( total > 0 )) || { say "no volumes to upload"; return 1; }
   say "upload image='$IMAGE' disk=$DISK firmware=$fw volumes=$total"
-  printf '%s' "$manifest" | upload_stream "manifest.json" || { say "manifest upload failed"; return 1; }
+  printf '%s' "$manifest" | upload_manifest "manifest.json" || { say "manifest upload failed"; return 1; }
   local n=0 dev pcl art
   while IFS=$'\t' read -r dev pcl art; do
     n=$((n + 1))

@@ -144,8 +144,7 @@ def agent_next(request: Request, mac: str = Form(...), conn=Depends(get_conn)):
     return kv(**reply)
 
 
-@app.post("/api/agent/upload/{artifact}")
-async def agent_upload(artifact: str, request: Request, mac: str, image: str):
+async def _agent_upload(artifact: str, request: Request, mac: str, image: str):
     """Receive one manifest or partclone artifact (raw body, streamed to disk)."""
     try:
         await run_in_threadpool(
@@ -166,6 +165,17 @@ async def agent_upload(artifact: str, request: Request, mac: str, image: str):
     except Exception as e:
         raise HTTPException(500, f"upload write failed: {type(e).__name__}: {e}")
     return PlainTextResponse(f"ok bytes={nbytes}\n")
+
+
+@app.post("/api/agent/upload/{artifact}")
+async def agent_upload_post(artifact: str, request: Request, mac: str, image: str):
+    return await _agent_upload(artifact, request, mac, image)
+
+
+@app.put("/api/agent/upload/{artifact}")
+async def agent_upload_put(artifact: str, request: Request, mac: str, image: str):
+    """PUT + curl -T streams large partclone uploads without buffering in RAM."""
+    return await _agent_upload(artifact, request, mac, image)
 
 
 @app.post("/api/agent/status", response_class=PlainTextResponse)

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.4
+- Partclone uploads use **PUT + `curl -T -`** so curl does not buffer the whole image in
+  RAM (fixes OOM kills). Manifest stays POST. Default `zstd -T1 -3` (`HM_ZSTD_THREADS`).
+
 ## 0.2.3
 - Clearer upload failure logging (HTTP status + body); hints when hm-webapp lacks upload API.
 

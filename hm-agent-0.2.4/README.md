@@ -56,7 +56,9 @@ hm.mac=<mac>           override detected MAC (debugging)
 The agent checks in with a hardware inventory, runs the cmdline action, then polls
 the web app for more work (wait mode). Without `hm.server` it runs standalone.
 `upload` detects Linux partition/LVM layout (`hm-linux-layout`), streams each filesystem
-with `partclone.* | zstd` to `POST /api/agent/upload/...` on hm-webapp, and stores a
+with `partclone.* | zstd` to hm-webapp (`PUT` + `curl -T -` for partclone, `POST` for
+manifest). Large uploads must stream; `curl --data-binary` OOMs on big disks. Optional:
+`HM_ZSTD_THREADS` (default `1`). Stores a
 `manifest.json` (GPT/MBR layout, UEFI vs BIOS hints, `sfdisk -d` dump) for a future
 restore path. LUKS/BitLocker and Windows NTFS imaging are not handled yet.
 `wipe` and `download` are still stubs.
@@ -64,5 +66,6 @@ restore path. LUKS/BitLocker and Windows NTFS imaging are not handled yet.
 ## Testing
 
 Edit `/srv/http/boot.ipxe`, change `hm.action=`, reboot the VM.
-Give the test VM at least 3 GB RAM: the squashfs and initrd are downloaded into memory.
+Give the test VM at least 3 GB RAM for PXE live boot (squashfs + initrd in memory).
+Upload uses streaming PUT; you still need headroom for partclone/zstd working buffers.
 Logs: `/var/log/hm-agent.log` and `journalctl -u hm-agent` inside the booted host.

@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.10
+- `PUT /api/agent/upload/{artifact}` (same handler as POST) for streamed partclone uploads.
+
 ## 0.1.9
 - Fix upload HTTP 500: SQLite check runs in a worker thread (`check_upload_request`);
   connections use `check_same_thread=False` for async-safe use.
