@@ -26,7 +26,7 @@ NICS = json.dumps([
 ])
 CHECKIN = dict(manufacturer="innotek GmbH", product="VirtualBox", serial="0", uuid="abc",
                cpu_model="Intel(R) Core(TM)", cpu_count="2", mem_bytes=str(3 * 2**30),
-               disks=DISKS, nics=NICS, agent_version="0.2.0")
+               disks=DISKS, nics=NICS, agent_version="0.2.1")
 
 
 class Base(unittest.TestCase):

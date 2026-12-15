@@ -35,7 +35,7 @@ class TestHttp(unittest.TestCase):
 
         r = self.c.post("/api/agent/checkin", data={"mac": MAC, "cpu_count": "2", "mem_bytes": "3221225472",
                         "disks": '{"blockdevices":[{"name":"sda","size":1000000000,"type":"disk"}]}',
-                        "nics": "[]", "agent_version": "0.2.0"})
+                        "nics": "[]", "agent_version": "0.2.1"})
         self.assertEqual(r.status_code, 200)
         self.assertIn("host_id=1", r.text)
 

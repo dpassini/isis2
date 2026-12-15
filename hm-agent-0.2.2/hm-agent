@@ -160,9 +160,12 @@ act_wipe()     { check_disk "$DISK" || return 1; say "[stub] would wipe $DISK"; 
 # POST raw body to /api/agent/upload/<artifact>?mac=&image=
 upload_stream() {
   local artifact="$1"
-  curl -fsS --max-time 0 -G -X POST "http://$SERVER:$PORT/api/agent/upload/${artifact}" \
-    --data-urlencode "mac=$MAC" \
-    --data-urlencode "image=$IMAGE" \
+  # Query params in the URL, body on stdin. Do not use curl -G here: it would append
+  # --data-binary to the URL and triggers "Malformed input to a URL function".
+  curl -fsS --max-time 0 -X POST \
+    --url "http://$SERVER:$PORT/api/agent/upload/${artifact}" \
+    --url-query "mac=$MAC" \
+    --url-query "image=$IMAGE" \
     -H "Content-Type: application/octet-stream" \
     --data-binary @-
 }
