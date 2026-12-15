@@ -5,7 +5,7 @@ import tempfile
 from pathlib import Path
 from typing import AsyncIterator
 
-from . import config
+from . import config, db
 from .core import IMAGE_RE, ValidationError, norm_mac, upsert_host
 
 ARTIFACT_RE = re.compile(
@@ -30,6 +30,16 @@ def image_dir(image: str) -> Path:
     if not IMAGE_RE.match(image):
         raise ValidationError("bad image name")
     return images_root() / image
+
+
+def check_upload_request(mac: str, image: str, artifact: str, ip: str = "") -> None:
+    """Validate upload and open a DB connection in the caller's thread (for async routes)."""
+    conn = db.connect()
+    try:
+        with db.tx(conn):
+            check_upload(conn, mac, image, artifact, ip)
+    finally:
+        conn.close()
 
 
 def check_upload(conn, mac: str, image: str, artifact: str, ip: str = "") -> str:

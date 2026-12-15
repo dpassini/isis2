@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.9
+- Fix upload HTTP 500: SQLite check runs in a worker thread (`check_upload_request`);
+  connections use `check_same_thread=False` for async-safe use.
+
 ## 0.1.8
 - Installer detects `/srv/http/images` as a **mount point** (does not `rm` it) and sets
   `HM_IMAGES_DIR` to that path; `ReadWritePaths` includes `/srv/http/images` again.

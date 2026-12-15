@@ -13,6 +13,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Red
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.concurrency import run_in_threadpool
 
 from . import config, core, db, filters, ipxe, uploads
 
@@ -144,16 +145,14 @@ def agent_next(request: Request, mac: str = Form(...), conn=Depends(get_conn)):
 
 
 @app.post("/api/agent/upload/{artifact}")
-async def agent_upload(artifact: str, request: Request, mac: str, image: str,
-                       conn=Depends(get_conn)):
+async def agent_upload(artifact: str, request: Request, mac: str, image: str):
     """Receive one manifest or partclone artifact (raw body, streamed to disk)."""
     try:
-        with db.tx(conn):
-            uploads.check_upload(conn, mac, image, artifact, client_ip(request))
+        await run_in_threadpool(
+            uploads.check_upload_request, mac, image, artifact, client_ip(request)
+        )
     except uploads.ValidationError as e:
         raise HTTPException(400, str(e))
-    except Exception as e:
-        raise HTTPException(500, f"upload check failed: {type(e).__name__}: {e}")
     try:
         nbytes = await uploads.save_artifact(image, artifact, request.stream())
     except uploads.ValidationError as e:
