@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.8
+- Installer detects `/srv/http/images` as a **mount point** (does not `rm` it) and sets
+  `HM_IMAGES_DIR` to that path; `ReadWritePaths` includes `/srv/http/images` again.
+
 ## 0.1.7
 - Image store reverted to `/var/lib/hm-webapp/images` for systemd `ProtectSystem`
   compatibility; `/srv/http/images` is a symlink (uploads still live under `/srv/http`).

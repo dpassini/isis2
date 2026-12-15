@@ -15,8 +15,8 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
-# Writable data (database + image store). /srv/http/images is a symlink into /var/lib.
-ReadWritePaths=/var/lib/hm-webapp
+# Database under /var/lib; image store may be /var/lib/.../images or a mount at /srv/http/images.
+ReadWritePaths=/var/lib/hm-webapp /srv/http/images
 
 [Install]
 WantedBy=multi-user.target

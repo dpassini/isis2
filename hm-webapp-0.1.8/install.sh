@@ -24,6 +24,8 @@ PREFIX=/opt/hm-webapp
 DATA=/var/lib/hm-webapp
 ENVF=/etc/hm-webapp.env
 HTTP_ROOT=/srv/http
+# Set by setup_images_store(): where hm-webapp writes uploads (also in HM_IMAGES_DIR).
+IMAGES_STORE=""
 
 log()  { echo -e "\n==> $*"; }
 warn() { echo "WARNING: $*" >&2; }
@@ -64,7 +66,22 @@ install -d -o hm-webapp -g hm-webapp -m 750 "$DATA"
 setup_images_store() {
   local real="$DATA/images"
   install -d -o hm-webapp -g hm-webapp -m 755 "$real"
-  if [[ -e "$HTTP_ROOT/images" && ! -L "$HTTP_ROOT/images" ]]; then
+
+  if mountpoint -q "$HTTP_ROOT/images" 2>/dev/null; then
+    log "Image store: $HTTP_ROOT/images (separate mount — leaving it in place)"
+    IMAGES_STORE="$HTTP_ROOT/images"
+    chown hm-webapp:hm-webapp "$IMAGES_STORE"
+    chmod 755 "$IMAGES_STORE"
+    return 0
+  fi
+
+  if [[ -L "$HTTP_ROOT/images" ]]; then
+    log "Image store: $HTTP_ROOT/images -> $(readlink -f "$HTTP_ROOT/images")"
+    IMAGES_STORE="$(readlink -f "$HTTP_ROOT/images")"
+    return 0
+  fi
+
+  if [[ -d "$HTTP_ROOT/images" ]]; then
     if [[ -n "$(ls -A "$HTTP_ROOT/images" 2>/dev/null)" ]]; then
       warn "Merging existing files from $HTTP_ROOT/images into $real"
       runuser -u hm-webapp -- cp -an "$HTTP_ROOT/images/." "$real/" || true
@@ -72,9 +89,12 @@ setup_images_store() {
     rm -rf "$HTTP_ROOT/images"
   fi
   ln -sfn "$real" "$HTTP_ROOT/images"
+  IMAGES_STORE="$real"
+  log "Image store: $real (symlinked as $HTTP_ROOT/images)"
 }
 
 setup_images_store
+[[ -n "$IMAGES_STORE" ]] || die "setup_images_store did not set IMAGES_STORE"
 
 log "Copying application to $PREFIX"
 install -d "$PREFIX"
@@ -93,7 +113,7 @@ if [[ ! -f "$ENVF" ]]; then
   NEWPASS="$(head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 16)"
   cat > "$ENVF" <<EOF
 HM_DB=$DATA/hm.db
-HM_IMAGES_DIR=$DATA/images
+HM_IMAGES_DIR=$IMAGES_STORE
 HM_SERVER_IP=$PXE_IP
 HM_HTTP_BASE=http://$PXE_IP
 HM_AGENT_PORT=80
@@ -106,11 +126,11 @@ else
   log "Keeping existing $ENVF"
   if grep -q '^HM_IMAGES_DIR=' "$ENVF"; then
     old="$(grep '^HM_IMAGES_DIR=' "$ENVF" || true)"
-    sed -i "s|^HM_IMAGES_DIR=.*|HM_IMAGES_DIR=$DATA/images|" "$ENVF"
-    [[ "$old" == "HM_IMAGES_DIR=$DATA/images" ]] || \
-      warn "Set HM_IMAGES_DIR=$DATA/images ($HTTP_ROOT/images is a symlink). Was: $old"
+    sed -i "s|^HM_IMAGES_DIR=.*|HM_IMAGES_DIR=$IMAGES_STORE|" "$ENVF"
+    [[ "$old" == "HM_IMAGES_DIR=$IMAGES_STORE" ]] || \
+      warn "Set HM_IMAGES_DIR=$IMAGES_STORE. Was: $old"
   else
-    echo "HM_IMAGES_DIR=$DATA/images" >> "$ENVF"
+    echo "HM_IMAGES_DIR=$IMAGES_STORE" >> "$ENVF"
   fi
 fi
 
@@ -118,8 +138,8 @@ log "systemd service"
 install -m644 "$HERE/deploy/hm-webapp.service" /etc/systemd/system/hm-webapp.service
 systemctl daemon-reload
 systemctl enable hm-webapp >/dev/null 2>&1
-if ! runuser -u hm-webapp -- test -w "$DATA/images"; then
-  die "$DATA/images is not writable by hm-webapp."
+if ! runuser -u hm-webapp -- test -w "$IMAGES_STORE"; then
+  die "$IMAGES_STORE is not writable by hm-webapp (chown hm-webapp:hm-webapp)."
 fi
 systemctl restart hm-webapp
 

@@ -33,8 +33,9 @@ AGENT_ONLINE_SECONDS = int(os.environ.get("HM_AGENT_ONLINE_SECONDS", "30"))
 # Poll interval suggested to agents in wait mode
 AGENT_POLL_SECONDS = int(os.environ.get("HM_AGENT_POLL_SECONDS", "5"))
 
-# Uploaded disk images (manifest + partclone streams). Default is under /var/lib so
-# systemd ProtectSystem=strict can write it; install.sh symlinks /srv/http/images here.
+# Uploaded disk images (manifest + partclone streams). install.sh sets HM_IMAGES_DIR
+# to /srv/http/images when that path is a dedicated mount, else /var/lib/.../images
+# with /srv/http/images as a symlink.
 IMAGES_DIR = os.environ.get("HM_IMAGES_DIR", "/var/lib/hm-webapp/images")
 # Per-artifact size limit (0 = unlimited). nginx should allow large bodies on the upload route.
 UPLOAD_MAX_BYTES = int(os.environ.get("HM_UPLOAD_MAX_BYTES", "0"))
