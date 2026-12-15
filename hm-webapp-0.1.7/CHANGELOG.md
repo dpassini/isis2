@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.7
+- Image store reverted to `/var/lib/hm-webapp/images` for systemd `ProtectSystem`
+  compatibility; `/srv/http/images` is a symlink (uploads still live under `/srv/http`).
+- Installer migrates a real `/srv/http/images` directory, forces `HM_IMAGES_DIR` to
+  `/var/lib/hm-webapp/images`, and fails if the upload probe does not return `ok bytes=`.
+
 ## 0.1.6
 - Fix upload HTTP 500: `hm-webapp.service` now allows writes to `/srv/http/images`
   (was only `/var/lib/hm-webapp` under `ProtectSystem=strict`).

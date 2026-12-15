@@ -60,7 +60,21 @@ ensure_debian_deps
 getent passwd hm-webapp >/dev/null || \
   useradd --system --home-dir "$DATA" --shell /usr/sbin/nologin hm-webapp
 install -d -o hm-webapp -g hm-webapp -m 750 "$DATA"
-install -d -o hm-webapp -g hm-webapp -m 755 "$HTTP_ROOT/images"
+
+setup_images_store() {
+  local real="$DATA/images"
+  install -d -o hm-webapp -g hm-webapp -m 755 "$real"
+  if [[ -e "$HTTP_ROOT/images" && ! -L "$HTTP_ROOT/images" ]]; then
+    if [[ -n "$(ls -A "$HTTP_ROOT/images" 2>/dev/null)" ]]; then
+      warn "Merging existing files from $HTTP_ROOT/images into $real"
+      runuser -u hm-webapp -- cp -an "$HTTP_ROOT/images/." "$real/" || true
+    fi
+    rm -rf "$HTTP_ROOT/images"
+  fi
+  ln -sfn "$real" "$HTTP_ROOT/images"
+}
+
+setup_images_store
 
 log "Copying application to $PREFIX"
 install -d "$PREFIX"
@@ -79,7 +93,7 @@ if [[ ! -f "$ENVF" ]]; then
   NEWPASS="$(head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 16)"
   cat > "$ENVF" <<EOF
 HM_DB=$DATA/hm.db
-HM_IMAGES_DIR=$HTTP_ROOT/images
+HM_IMAGES_DIR=$DATA/images
 HM_SERVER_IP=$PXE_IP
 HM_HTTP_BASE=http://$PXE_IP
 HM_AGENT_PORT=80
@@ -90,11 +104,13 @@ EOF
   chmod 640 "$ENVF"
 else
   log "Keeping existing $ENVF"
-  if grep -q '^HM_IMAGES_DIR=/var/lib/hm-webapp/images' "$ENVF"; then
-    sed -i "s|^HM_IMAGES_DIR=.*|HM_IMAGES_DIR=$HTTP_ROOT/images|" "$ENVF"
-    warn "Updated HM_IMAGES_DIR to $HTTP_ROOT/images (move any old uploads from /var/lib/hm-webapp/images if needed)."
-  elif ! grep -q '^HM_IMAGES_DIR=' "$ENVF"; then
-    echo "HM_IMAGES_DIR=$HTTP_ROOT/images" >> "$ENVF"
+  if grep -q '^HM_IMAGES_DIR=' "$ENVF"; then
+    old="$(grep '^HM_IMAGES_DIR=' "$ENVF" || true)"
+    sed -i "s|^HM_IMAGES_DIR=.*|HM_IMAGES_DIR=$DATA/images|" "$ENVF"
+    [[ "$old" == "HM_IMAGES_DIR=$DATA/images" ]] || \
+      warn "Set HM_IMAGES_DIR=$DATA/images ($HTTP_ROOT/images is a symlink). Was: $old"
+  else
+    echo "HM_IMAGES_DIR=$DATA/images" >> "$ENVF"
   fi
 fi
 
@@ -102,10 +118,8 @@ log "systemd service"
 install -m644 "$HERE/deploy/hm-webapp.service" /etc/systemd/system/hm-webapp.service
 systemctl daemon-reload
 systemctl enable hm-webapp >/dev/null 2>&1
-chown hm-webapp:hm-webapp "$HTTP_ROOT/images"
-chmod 755 "$HTTP_ROOT/images"
-if ! runuser -u hm-webapp -- test -w "$HTTP_ROOT/images"; then
-  die "$HTTP_ROOT/images is not writable by hm-webapp (need chown hm-webapp:hm-webapp)."
+if ! runuser -u hm-webapp -- test -w "$DATA/images"; then
+  die "$DATA/images is not writable by hm-webapp."
 fi
 systemctl restart hm-webapp
 
@@ -144,11 +158,11 @@ done
 curl -fsS http://127.0.0.1:8000/api/version; echo
 RUN_VER="$(curl -fsS http://127.0.0.1:8000/api/version | python3 -c 'import sys,json; print(json.load(sys.stdin)["version"])')"
 [[ "$RUN_VER" == "$VERSION" ]] || die "App reports version $RUN_VER but $VERSION was installed."
-curl -sS -o /tmp/hm-upload-probe.out -X POST \
-  'http://127.0.0.1:8000/api/agent/upload/manifest.json?mac=00:00:00:00:00:00&image=probe' \
-  -H 'Content-Type: application/octet-stream' --data '{}' || true
-if grep -q '"detail":"Not Found"' /tmp/hm-upload-probe.out 2>/dev/null; then
-  die "Upload API route missing (still running old hm-webapp?). Run install from hm-webapp 0.1.2+."
+UP_CODE="$(curl -sS -o /tmp/hm-upload-probe.out -w '%{http_code}' -X POST \
+  'http://127.0.0.1:8000/api/agent/upload/manifest.json?mac=08:00:27:99:99:01&image=probe' \
+  -H 'Content-Type: application/octet-stream' --data '{}')"
+if [[ "$UP_CODE" != "200" ]] || ! grep -q '^ok bytes=' /tmp/hm-upload-probe.out; then
+  die "Upload probe failed (HTTP $UP_CODE): $(tr -d '\n' < /tmp/hm-upload-probe.out | head -c 300). See: journalctl -u hm-webapp -n 30"
 fi
 rm -f /tmp/hm-upload-probe.out
 
