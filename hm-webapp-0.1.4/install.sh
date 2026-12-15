@@ -39,7 +39,7 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
 getent passwd hm-webapp >/dev/null || \
   useradd --system --home-dir "$DATA" --shell /usr/sbin/nologin hm-webapp
 install -d -o hm-webapp -g hm-webapp -m 750 "$DATA"
-install -d -o hm-webapp -g hm-webapp -m 750 "$DATA/images"
+install -d -o hm-webapp -g hm-webapp -m 755 "$HTTP_ROOT/images"
 
 log "Copying application to $PREFIX"
 install -d "$PREFIX"
@@ -58,7 +58,7 @@ if [[ ! -f "$ENVF" ]]; then
   NEWPASS="$(head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 16)"
   cat > "$ENVF" <<EOF
 HM_DB=$DATA/hm.db
-HM_IMAGES_DIR=$DATA/images
+HM_IMAGES_DIR=$HTTP_ROOT/images
 HM_SERVER_IP=$PXE_IP
 HM_HTTP_BASE=http://$PXE_IP
 HM_AGENT_PORT=80
@@ -69,6 +69,12 @@ EOF
   chmod 640 "$ENVF"
 else
   log "Keeping existing $ENVF"
+  if grep -q '^HM_IMAGES_DIR=/var/lib/hm-webapp/images' "$ENVF"; then
+    sed -i "s|^HM_IMAGES_DIR=.*|HM_IMAGES_DIR=$HTTP_ROOT/images|" "$ENVF"
+    warn "Updated HM_IMAGES_DIR to $HTTP_ROOT/images (move any old uploads from /var/lib/hm-webapp/images if needed)."
+  elif ! grep -q '^HM_IMAGES_DIR=' "$ENVF"; then
+    echo "HM_IMAGES_DIR=$HTTP_ROOT/images" >> "$ENVF"
+  fi
 fi
 
 log "systemd service"
@@ -110,6 +116,15 @@ for _ in $(seq 1 20); do
 done
 [[ -n "$ok" ]] || die "App did not come up. See: journalctl -u hm-webapp -n 50"
 curl -fsS http://127.0.0.1:8000/api/version; echo
+RUN_VER="$(curl -fsS http://127.0.0.1:8000/api/version | python3 -c 'import sys,json; print(json.load(sys.stdin)["version"])')"
+[[ "$RUN_VER" == "$VERSION" ]] || die "App reports version $RUN_VER but $VERSION was installed."
+curl -sS -o /tmp/hm-upload-probe.out -X POST \
+  'http://127.0.0.1:8000/api/agent/upload/manifest.json?mac=00:00:00:00:00:00&image=probe' \
+  -H 'Content-Type: application/octet-stream' --data '{}' || true
+if grep -q '"detail":"Not Found"' /tmp/hm-upload-probe.out 2>/dev/null; then
+  die "Upload API route missing (still running old hm-webapp?). Run install from hm-webapp 0.1.2+."
+fi
+rm -f /tmp/hm-upload-probe.out
 
 cat <<EOF
 

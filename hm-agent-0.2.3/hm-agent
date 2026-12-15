@@ -159,15 +159,25 @@ act_wipe()     { check_disk "$DISK" || return 1; say "[stub] would wipe $DISK"; 
 
 # POST raw body to /api/agent/upload/<artifact>?mac=&image=
 upload_stream() {
-  local artifact="$1"
-  # Query params in the URL, body on stdin. Do not use curl -G here: it would append
-  # --data-binary to the URL and triggers "Malformed input to a URL function".
-  curl -fsS --max-time 0 -X POST \
+  local artifact="$1" tmp body code
+  tmp="$(mktemp)"
+  # Query params in the URL, body on stdin. Do not use curl -G: it appends the body to the URL.
+  code="$(curl -sS --max-time 0 -o "$tmp" -w '%{http_code}' -X POST \
     --url "http://$SERVER:$PORT/api/agent/upload/${artifact}" \
     --url-query "mac=$MAC" \
     --url-query "image=$IMAGE" \
     -H "Content-Type: application/octet-stream" \
-    --data-binary @-
+    --data-binary @-)" || code="000"
+  body="$(tr -d '\r\n' <"$tmp" | head -c 240)"
+  rm -f "$tmp"
+  if [[ "$code" != "200" ]]; then
+    say "upload $artifact failed: HTTP $code ${body:+(server: $body)}"
+    if [[ "$code" == "404" && "$body" == *'"Not Found"'* ]]; then
+      say "hint: upgrade hm-webapp to 0.1.2+ on $SERVER (sudo ./install.sh) and reload nginx"
+    fi
+    return 1
+  fi
+  return 0
 }
 
 partclone_to_upload() {

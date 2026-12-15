@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import AsyncIterator
 
 from . import config
-from .core import IMAGE_RE, ValidationError, norm_mac, NotFound
+from .core import IMAGE_RE, ValidationError, norm_mac, upsert_host
 
 ARTIFACT_RE = re.compile(
     r"^(manifest\.json|[a-z0-9][a-z0-9.-]*\.partclone\.zst)$"
@@ -32,21 +32,16 @@ def image_dir(image: str) -> Path:
     return images_root() / image
 
 
-def require_host(conn, mac: str) -> str:
+def check_upload(conn, mac: str, image: str, artifact: str, ip: str = "") -> str:
+    """Validate upload request; register host by MAC if needed (same as other agent APIs)."""
     m = norm_mac(mac)
     if not m:
         raise ValidationError("bad mac")
-    row = conn.execute("SELECT id FROM hosts WHERE mac=?", (m,)).fetchone()
-    if row is None:
-        raise NotFound("unknown host")
-    return m
-
-
-def check_upload(conn, mac: str, image: str, artifact: str) -> None:
-    require_host(conn, mac)
+    upsert_host(conn, m, ip)
     validate_artifact(artifact)
     if not IMAGE_RE.match(image):
         raise ValidationError("bad image name")
+    return m
 
 
 async def save_artifact(image: str, artifact: str, chunks: AsyncIterator[bytes]) -> int:

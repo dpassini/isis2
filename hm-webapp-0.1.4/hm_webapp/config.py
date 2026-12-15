@@ -34,6 +34,6 @@ AGENT_ONLINE_SECONDS = int(os.environ.get("HM_AGENT_ONLINE_SECONDS", "30"))
 AGENT_POLL_SECONDS = int(os.environ.get("HM_AGENT_POLL_SECONDS", "5"))
 
 # Uploaded disk images (manifest + partclone streams)
-IMAGES_DIR = os.environ.get("HM_IMAGES_DIR", "/var/lib/hm-webapp/images")
+IMAGES_DIR = os.environ.get("HM_IMAGES_DIR", "/srv/http/images")
 # Per-artifact size limit (0 = unlimited). nginx should allow large bodies on the upload route.
 UPLOAD_MAX_BYTES = int(os.environ.get("HM_UPLOAD_MAX_BYTES", "0"))

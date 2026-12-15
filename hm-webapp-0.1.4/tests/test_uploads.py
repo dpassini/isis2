@@ -35,7 +35,7 @@ class TestUploads(unittest.TestCase):
         import asyncio
 
         async def run():
-            uploads.check_upload(self.conn, MAC, "ubuntu-uefi", "manifest.json")
+            uploads.check_upload(self.conn, MAC, "ubuntu-uefi", "manifest.json", "10.0.0.1")
             return await uploads.save_artifact(
                 "ubuntu-uefi",
                 "manifest.json",

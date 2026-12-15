@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.2.3
+- Clearer upload failure logging (HTTP status + body); hints when hm-webapp lacks upload API.
+
 ## 0.2.2
 - Fix image upload curl URL (`-G` was putting the request body into the query string).
 

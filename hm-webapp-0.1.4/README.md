@@ -71,7 +71,7 @@ in the hm-build directory.
 | `HM_UI_USER` / `HM_UI_PASSWORD` | `admin` / generated | empty password disables auth (dev only) |
 | `HM_AGENT_ONLINE_SECONDS` | `30` | agent counts as online if it polled this recently |
 | `HM_AGENT_POLL_SECONDS` | `5` | poll interval suggested to agents |
-| `HM_IMAGES_DIR` | `/var/lib/hm-webapp/images` | uploaded image artifacts |
+| `HM_IMAGES_DIR` | `/srv/http/images` | uploaded image artifacts |
 | `HM_UPLOAD_MAX_BYTES` | `0` | per-artifact cap (`0` = unlimited) |
 
 Restart after changes: `sudo systemctl restart hm-webapp`.

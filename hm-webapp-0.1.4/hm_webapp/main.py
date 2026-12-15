@@ -148,9 +148,8 @@ async def agent_upload(artifact: str, request: Request, mac: str, image: str,
                        conn=Depends(get_conn)):
     """Receive one manifest or partclone artifact (raw body, streamed to disk)."""
     try:
-        uploads.check_upload(conn, mac, image, artifact)
-    except uploads.NotFound:
-        raise HTTPException(404, "unknown host")
+        with db.tx(conn):
+            uploads.check_upload(conn, mac, image, artifact, client_ip(request))
     except uploads.ValidationError as e:
         raise HTTPException(400, str(e))
     try:
