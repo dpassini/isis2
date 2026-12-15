@@ -14,7 +14,7 @@ from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import config, core, db, filters, ipxe
+from . import config, core, db, filters, ipxe, uploads
 
 
 @asynccontextmanager
@@ -141,6 +141,23 @@ def agent_next(request: Request, mac: str = Form(...), conn=Depends(get_conn)):
     with db.tx(conn):
         reply = core.agent_next(conn, m, client_ip(request))
     return kv(**reply)
+
+
+@app.post("/api/agent/upload/{artifact}")
+async def agent_upload(artifact: str, request: Request, mac: str, image: str,
+                       conn=Depends(get_conn)):
+    """Receive one manifest or partclone artifact (raw body, streamed to disk)."""
+    try:
+        uploads.check_upload(conn, mac, image, artifact)
+    except uploads.NotFound:
+        raise HTTPException(404, "unknown host")
+    except uploads.ValidationError as e:
+        raise HTTPException(400, str(e))
+    try:
+        nbytes = await uploads.save_artifact(image, artifact, request.stream())
+    except uploads.ValidationError as e:
+        raise HTTPException(400, str(e))
+    return PlainTextResponse(f"ok bytes={nbytes}\n")
 
 
 @app.post("/api/agent/status", response_class=PlainTextResponse)

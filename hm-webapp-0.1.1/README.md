@@ -71,6 +71,8 @@ in the hm-build directory.
 | `HM_UI_USER` / `HM_UI_PASSWORD` | `admin` / generated | empty password disables auth (dev only) |
 | `HM_AGENT_ONLINE_SECONDS` | `30` | agent counts as online if it polled this recently |
 | `HM_AGENT_POLL_SECONDS` | `5` | poll interval suggested to agents |
+| `HM_IMAGES_DIR` | `/var/lib/hm-webapp/images` | uploaded image artifacts |
+| `HM_UPLOAD_MAX_BYTES` | `0` | per-artifact cap (`0` = unlimited) |
 
 Restart after changes: `sudo systemctl restart hm-webapp`.
 
@@ -81,6 +83,7 @@ Restart after changes: `sudo systemctl restart hm-webapp`.
 | `POST /api/agent/checkin` | mac, manufacturer, product, serial, uuid, cpu_model, cpu_count, mem_bytes, disks (lsblk -J), nics (ip -j addr), agent_version | `host_id=`, `name=`, `poll=` |
 | `POST /api/agent/next` | mac | `action=none` or `action=wipe`, `action_id=`, `disk=`, `image=`, `after=`; `action=checkin` if unregistered |
 | `POST /api/agent/status` | mac, status (started/running/progress/done/failed/info), detail, action_id | `ok` |
+| `POST /api/agent/upload/{artifact}?mac=&image=` | raw body (`manifest.json` or `*.partclone.zst`) | `ok bytes=N` |
 | `GET /boot` | mac, uuid, serial, manufacturer, product | iPXE script |
 
 Replies are plain `key=value` lines so the bash agent needs no JSON tooling.
@@ -104,5 +107,6 @@ containing a top-level `hm-webapp-<version>/` directory.
 
 ## Not built yet
 
-Real wipe/upload/download in the agent, image storage management, per-host agent tokens,
+Linux upload (partclone + layout manifest) is implemented in hm-agent 0.2.x; wipe/download in the agent,
+Windows/BitLocker upload, image management UI, per-host agent tokens,
 IPMI/Wake-on-LAN to reboot hosts into the agent, multi-user accounts.

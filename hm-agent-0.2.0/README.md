@@ -55,8 +55,11 @@ hm.mac=<mac>           override detected MAC (debugging)
 
 The agent checks in with a hardware inventory, runs the cmdline action, then polls
 the web app for more work (wait mode). Without `hm.server` it runs standalone.
-`wipe`, `upload` and `download` are still stubs: they check the target disk
-(exists, whole disk, nothing mounted) and print what they would do.
+`upload` detects Linux partition/LVM layout (`hm-linux-layout`), streams each filesystem
+with `partclone.* | zstd` to `POST /api/agent/upload/...` on hm-webapp, and stores a
+`manifest.json` (GPT/MBR layout, UEFI vs BIOS hints, `sfdisk -d` dump) for a future
+restore path. LUKS/BitLocker and Windows NTFS imaging are not handled yet.
+`wipe` and `download` are still stubs.
 
 ## Testing
 

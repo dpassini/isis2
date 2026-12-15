@@ -13,8 +13,8 @@
 # Flow: check in (send hardware inventory) -> run the cmdline action, if any ->
 # then poll the server for new work ("wait mode") until told otherwise.
 #
-# wipe/upload/download are still STUBS: they run the safety checks and print
-# what they would do. Nothing destructive happens yet.
+# upload: detects Linux layout, partclone|zstd streams to hm-webapp.
+# wipe/download are still STUBS. Windows/BitLocker upload comes later.
 
 AGENT_VERSION="$(tr -d '[:space:]' < /etc/hm-version 2>/dev/null || true)"
 AGENT_VERSION="${AGENT_VERSION:-dev}"   # stamped into the image by build-image.sh
@@ -156,8 +156,58 @@ act_rescue() {
 }
 
 act_wipe()     { check_disk "$DISK" || return 1; say "[stub] would wipe $DISK"; sleep 3; }
-act_upload()   { check_disk "$DISK" || return 1; [[ -n "$IMAGE" ]] || { say "image required"; return 1; }
-                 say "[stub] would read $DISK with partclone | zstd and upload as '$IMAGE'"; sleep 3; }
+
+# POST raw body to /api/agent/upload/<artifact>?mac=&image=
+upload_stream() {
+  local artifact="$1"
+  curl -fsS --max-time 0 -G -X POST "http://$SERVER:$PORT/api/agent/upload/${artifact}" \
+    --data-urlencode "mac=$MAC" \
+    --data-urlencode "image=$IMAGE" \
+    -H "Content-Type: application/octet-stream" \
+    --data-binary @-
+}
+
+partclone_to_upload() {
+  local dev="$1" pcl="$2" artifact="$3"
+  local bin="partclone.${pcl}"
+  if ! command -v "$bin" >/dev/null; then
+    say "missing $bin (cannot image $dev)"
+    return 1
+  fi
+  say "imaging $dev -> $artifact ($bin | zstd)"
+  if [[ -n "${HM_TEST:-}" ]]; then
+    printf 'test-%s\n' "$artifact" | upload_stream "$artifact"
+    return $?
+  fi
+  # partclone logs progress on stderr; keep stdout clean for the pipe
+  "$bin" -c -s "$dev" -o - 2>/dev/null | zstd -T0 -q -c | upload_stream "$artifact"
+}
+
+act_upload() {
+  check_disk "$DISK" || return 1
+  [[ -n "$IMAGE" ]] || { say "image required"; return 1; }
+  local manifest
+  manifest="$(hm-linux-layout "$DISK")" || { say "Linux layout detection failed"; return 1; }
+  local fw total
+  fw="$(python3 -c "import json,sys; print(json.load(sys.stdin).get('boot_firmware','?'))" <<<"$manifest")"
+  total="$(python3 -c "import json,sys; print(len(json.load(sys.stdin)['volumes']))" <<<"$manifest")"
+  (( total > 0 )) || { say "no volumes to upload"; return 1; }
+  say "upload image='$IMAGE' disk=$DISK firmware=$fw volumes=$total"
+  printf '%s' "$manifest" | upload_stream "manifest.json" || { say "manifest upload failed"; return 1; }
+  local n=0 dev pcl art
+  while IFS=$'\t' read -r dev pcl art; do
+    n=$((n + 1))
+    report progress "upload ${n}/${total} ${art}"
+    partclone_to_upload "$dev" "$pcl" "$art" || { say "failed on $dev"; return 1; }
+  done < <(python3 -c "
+import json,sys
+m=json.load(sys.stdin)
+for v in m['volumes']:
+    print(v['device'], v['partclone'], v['artifact'], sep='\t')
+" <<<"$manifest")
+  report info "upload complete: $IMAGE ($total volumes)"
+  return 0
+}
 act_download() { check_disk "$DISK" || return 1; [[ -n "$IMAGE" ]] || { say "image required"; return 1; }
                  say "[stub] would download '$IMAGE' and write it to $DISK"; sleep 3; }
 

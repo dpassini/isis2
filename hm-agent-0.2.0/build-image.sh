@@ -43,7 +43,7 @@ BASE_PKGS="linux-image-amd64 initramfs-tools live-boot systemd-sysv udev dbus km
   iproute2 iputils-ping curl wget ca-certificates openssh-server less nano kbd"
 DISK_PKGS="partclone zstd pigz parted gdisk fdisk dosfstools e2fsprogs xfsprogs btrfs-progs
   ntfs-3g nvme-cli hdparm smartmontools lvm2 pciutils usbutils dmidecode ethtool
-  nfs-common cifs-utils rsync"
+  nfs-common cifs-utils rsync python3-minimal"
 
 log()  { echo -e "\n==> $*"; }
 die()  { echo "ERROR: $*" >&2; exit 1; }
@@ -82,6 +82,7 @@ umount_chroot() {
 
 write_agent_files() {
   install -D -m755 "$HERE/hm-agent" "$ROOT/usr/local/bin/hm-agent"
+  install -D -m755 "$HERE/hm-linux-layout.py" "$ROOT/usr/local/bin/hm-linux-layout"
   tr -d '[:space:]' < "$HERE/VERSION" > "$ROOT/etc/hm-version"     # shown in the web UI after check-in
   cat > "$ROOT/etc/systemd/system/hm-agent.service" <<'EOF'
 [Unit]

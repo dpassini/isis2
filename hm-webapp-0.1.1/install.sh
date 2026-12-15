@@ -39,6 +39,7 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
 getent passwd hm-webapp >/dev/null || \
   useradd --system --home-dir "$DATA" --shell /usr/sbin/nologin hm-webapp
 install -d -o hm-webapp -g hm-webapp -m 750 "$DATA"
+install -d -o hm-webapp -g hm-webapp -m 750 "$DATA/images"
 
 log "Copying application to $PREFIX"
 install -d "$PREFIX"
@@ -57,6 +58,7 @@ if [[ ! -f "$ENVF" ]]; then
   NEWPASS="$(head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 16)"
   cat > "$ENVF" <<EOF
 HM_DB=$DATA/hm.db
+HM_IMAGES_DIR=$DATA/images
 HM_SERVER_IP=$PXE_IP
 HM_HTTP_BASE=http://$PXE_IP
 HM_AGENT_PORT=80
