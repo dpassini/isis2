@@ -15,7 +15,8 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
-ReadWritePaths=/var/lib/hm-webapp
+# Database under /var/lib; uploaded images under /srv/http/images (see HM_IMAGES_DIR).
+ReadWritePaths=/var/lib/hm-webapp /srv/http/images
 
 [Install]
 WantedBy=multi-user.target

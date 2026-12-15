@@ -43,7 +43,12 @@ Then rebuild the PXE image so it has the matching agent: `sudo ./build-image.sh 
 in the hm-build directory.
 
 **Upgrade:** extract the new tarball and run `./install.sh` again. The database and
-`/etc/hm-webapp.env` are kept.
+`/etc/hm-webapp.env` are kept. If `python3`, `curl`, etc. are already installed, the
+installer skips `apt` entirely. Use `SKIP_APT=1` to forbid apt on air-gapped hosts.
+
+**Install apt warnings** (`Not live until…`, `not-after date`): almost always the server
+clock is wrong. Check `timedatectl status`, enable NTP (`sudo timedatectl set-ntp true`),
+wait a minute, then re-run `./install.sh`.
 
 ## Network layout and security
 
@@ -71,7 +76,7 @@ in the hm-build directory.
 | `HM_UI_USER` / `HM_UI_PASSWORD` | `admin` / generated | empty password disables auth (dev only) |
 | `HM_AGENT_ONLINE_SECONDS` | `30` | agent counts as online if it polled this recently |
 | `HM_AGENT_POLL_SECONDS` | `5` | poll interval suggested to agents |
-| `HM_IMAGES_DIR` | `/srv/http/images` | uploaded image artifacts |
+| `HM_IMAGES_DIR` | `/srv/http/images` | uploaded image artifacts (must match a `ReadWritePaths` entry in `hm-webapp.service`) |
 | `HM_UPLOAD_MAX_BYTES` | `0` | per-artifact cap (`0` = unlimited) |
 
 Restart after changes: `sudo systemctl restart hm-webapp`.

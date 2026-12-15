@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.6
+- Fix upload HTTP 500: `hm-webapp.service` now allows writes to `/srv/http/images`
+  (was only `/var/lib/hm-webapp` under `ProtectSystem=strict`).
+- Upload errors on I/O failure return 503 with a short hint instead of a bare 500.
+
+## 0.1.5
+- `install.sh` skips apt when Debian dependencies are already installed; tolerates a
+  failed `apt-get update` (clock skew) and documents `SKIP_APT=1`.
+
 ## 0.1.4
 - Default image store is `/srv/http/images` (`HM_IMAGES_DIR`), alongside PXE static content under `/srv/http`.
 - Installer creates that directory and migrates `HM_IMAGES_DIR` from `/var/lib/hm-webapp/images` on upgrade.

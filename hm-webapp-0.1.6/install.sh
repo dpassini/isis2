@@ -7,6 +7,7 @@
 #   PXE_IP=10.0.0.1            this server's address on the PXE network
 #   PXE_SUBNET=10.0.0.0/24     denied access to the admin UI
 #   UI_PORT=8080               admin UI port (management side)
+#   SKIP_APT=1                 do not run apt (fail if python/curl packages missing)
 #
 # Safe to re-run: upgrades the code, keeps /var/lib/hm-webapp (database) and
 # /etc/hm-webapp.env (settings and UI password).
@@ -31,10 +32,30 @@ die()  { echo "ERROR: $*" >&2; exit 1; }
 [[ $EUID -eq 0 ]] || die "Run as root (sudo)."
 command -v nginx >/dev/null || die "nginx not found. Run setup-pxe-server.sh first."
 
+ensure_debian_deps() {
+  local pkgs=(python3 python3-venv python3-pip curl openssl)
+  local missing=() p
+  for p in "${pkgs[@]}"; do
+    dpkg -s "$p" &>/dev/null || missing+=("$p")
+  done
+  if [[ ${#missing[@]} -eq 0 ]]; then
+    log "Debian packages already installed (skipping apt)"
+    return 0
+  fi
+  if [[ "${SKIP_APT:-0}" == 1 ]]; then
+    die "Missing packages: ${missing[*]}. Install them or re-run without SKIP_APT=1."
+  fi
+  log "Installing Debian packages: ${missing[*]}"
+  if ! apt-get update -qq; then
+    warn "apt-get update failed. Common cause: system clock ahead/behind real time."
+    warn "Try: timedatectl status && sudo timedatectl set-ntp true"
+    warn "Continuing with cached package indexes..."
+  fi
+  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${missing[@]}"
+}
+
 log "Installing hm-webapp $VERSION"
-apt-get update -qq
-DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-  python3 python3-venv python3-pip curl openssl >/dev/null
+ensure_debian_deps
 
 getent passwd hm-webapp >/dev/null || \
   useradd --system --home-dir "$DATA" --shell /usr/sbin/nologin hm-webapp
@@ -81,6 +102,11 @@ log "systemd service"
 install -m644 "$HERE/deploy/hm-webapp.service" /etc/systemd/system/hm-webapp.service
 systemctl daemon-reload
 systemctl enable hm-webapp >/dev/null 2>&1
+chown hm-webapp:hm-webapp "$HTTP_ROOT/images"
+chmod 755 "$HTTP_ROOT/images"
+if ! runuser -u hm-webapp -- test -w "$HTTP_ROOT/images"; then
+  die "$HTTP_ROOT/images is not writable by hm-webapp (need chown hm-webapp:hm-webapp)."
+fi
 systemctl restart hm-webapp
 
 log "nginx"

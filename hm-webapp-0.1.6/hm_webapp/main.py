@@ -156,6 +156,12 @@ async def agent_upload(artifact: str, request: Request, mac: str, image: str,
         nbytes = await uploads.save_artifact(image, artifact, request.stream())
     except uploads.ValidationError as e:
         raise HTTPException(400, str(e))
+    except OSError as e:
+        raise HTTPException(
+            503,
+            f"cannot write image store ({config.IMAGES_DIR}): {e}. "
+            "Check directory ownership and hm-webapp.service ReadWritePaths.",
+        )
     return PlainTextResponse(f"ok bytes={nbytes}\n")
 
 
