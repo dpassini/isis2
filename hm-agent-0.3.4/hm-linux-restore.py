@@ -178,10 +178,10 @@ def _openssl_encrypt_filter() -> str:
 
 def _udpcast_sender_args(cfg: "MulticastConfig") -> str:
     iface = shlex.quote(cfg.interface)
-    # --fec is sender-only (Debian udp-receiver rejects it).
+    # No --fec: stock Debian udp-receiver cannot join an FEC sender (stalls forever).
     return (
-        f"--nokbd --interface {iface} --fec 8x8 "
-        f"--min-wait {cfg.min_wait} --max-wait {cfg.max_wait}"
+        f"--nokbd --interface {iface} "
+        f"--min-wait {cfg.min_wait} --max-wait {cfg.max_wait} --autostart 1"
     )
 
 
@@ -225,12 +225,15 @@ def mcast_sender_artifact(url: str, apply_stdin: str, cfg: MulticastConfig, roun
         return
     port = cfg.portbase + round_idx * 10
     ucast = _udpcast_sender_args(cfg)
-    script = (
-        f"set -euo pipefail; "
+    # --pipe: curl runs only after receivers rendezvous (stdin|curl|udp-sender stalls).
+    data_pipe = (
         f"curl -fsS --max-time 0 {shlex.quote(url)} | "
         f"tee >(zstd -d | {apply_stdin}) | "
-        f"{_openssl_encrypt_filter()} | "
-        f"udp-sender {ucast} --portbase {port}"
+        f"{_openssl_encrypt_filter()}"
+    )
+    script = (
+        f"set -euo pipefail; "
+        f"udp-sender {ucast} --portbase {port} --pipe {shlex.quote(data_pipe)}"
     )
     _run_bash(script, {"HM_MCAST_PASS": cfg.passphrase})
 

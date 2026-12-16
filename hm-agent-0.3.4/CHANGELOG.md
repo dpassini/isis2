@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.4
+- Multicast sender: drop **`--fec`** (breaks rendezvous with Debian `udp-receiver`); use
+  **`udp-sender --pipe`** so `curl` starts only after receivers connect; **`--autostart 1`**.
+
 ## 0.3.3
 - **udp-receiver**: drop `--fec` and `--min-wait`/`--max-wait` (sender-only in Debian udpcast).
 
