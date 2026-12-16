@@ -150,6 +150,25 @@ disk_tree_mounted() {
   lsblk -nr -o MOUNTPOINTS "$d" 2>/dev/null | grep -q '[^[:space:]]'
 }
 
+# GNU dd returns exit 1 when the device is full ("No space left on device") — that means wipe succeeded.
+wipe_disk_zero() {
+  local d="$1" err rc
+  err="$(mktemp)"
+  if dd if=/dev/zero of="$d" bs=1M status=progress conv=fsync 2>"$err"; then
+    rm -f "$err"
+    return 0
+  fi
+  rc=$?
+  if grep -q 'No space left on device' "$err"; then
+    say "dd filled $d (expected at end of device)"
+    rm -f "$err"
+    return 0
+  fi
+  say "dd failed on $d (exit $rc): $(tail -n3 "$err" | tr '\n' ' ')"
+  rm -f "$err"
+  return 1
+}
+
 # ------------------------------------------------------------ actions
 act_info() {
   echo "----- system -----"; dmi system-manufacturer; dmi system-product-name; dmi system-serial-number
@@ -204,10 +223,7 @@ act_wipe() {
       say "TEST: skipped dd on $d"
       continue
     fi
-    if ! dd if=/dev/zero of="$d" bs=1M status=progress conv=fsync; then
-      say "dd failed on $d"
-      return 1
-    fi
+    wipe_disk_zero "$d" || return 1
   done
   say "wipe complete ($total disk(s) zeroed)"
   return 0

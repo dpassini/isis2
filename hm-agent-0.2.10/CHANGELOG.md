@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.2.10
+- **wipe**: treat dd **"No space left on device"** as success (full-disk zero completes with exit 1).
+
 ## 0.2.9
 - **`wipe`**: `dd if=/dev/zero` over **every** unmounted whole-disk block device (loops/optical
   and zram excluded). Deactivates LVM/swap first; reports progress per disk.
