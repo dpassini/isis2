@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.3.3
+- **udp-receiver**: drop `--fec` and `--min-wait`/`--max-wait` (sender-only in Debian udpcast).
+
 ## 0.3.2
 - Fix `--multicast` CLI parsing (`ValueError: too many values to unpack`).
 

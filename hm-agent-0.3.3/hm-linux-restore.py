@@ -176,12 +176,18 @@ def _openssl_encrypt_filter() -> str:
     return f"openssl enc -{OPENSSL_ENC} -pbkdf2 -salt -pass env:HM_MCAST_PASS"
 
 
-def _udpcast_common_args(cfg: "MulticastConfig") -> str:
+def _udpcast_sender_args(cfg: "MulticastConfig") -> str:
     iface = shlex.quote(cfg.interface)
+    # --fec is sender-only (Debian udp-receiver rejects it).
     return (
         f"--nokbd --interface {iface} --fec 8x8 "
         f"--min-wait {cfg.min_wait} --max-wait {cfg.max_wait}"
     )
+
+
+def _udpcast_receiver_args(cfg: "MulticastConfig") -> str:
+    iface = shlex.quote(cfg.interface)
+    return f"--nokbd --interface {iface}"
 
 
 class MulticastConfig:
@@ -218,7 +224,7 @@ def mcast_sender_artifact(url: str, apply_stdin: str, cfg: MulticastConfig, roun
         )
         return
     port = cfg.portbase + round_idx * 10
-    ucast = _udpcast_common_args(cfg)
+    ucast = _udpcast_sender_args(cfg)
     script = (
         f"set -euo pipefail; "
         f"curl -fsS --max-time 0 {shlex.quote(url)} | "
@@ -233,7 +239,7 @@ def mcast_receiver_artifact(apply_stdin: str, cfg: MulticastConfig, round_idx: i
     if os.environ.get("HM_TEST"):
         return
     port = cfg.portbase + round_idx * 10
-    ucast = _udpcast_common_args(cfg)
+    ucast = _udpcast_receiver_args(cfg)
     pipe = f"{_openssl_decrypt_pipe()} | zstd -d | {apply_stdin}"
     script = (
         f"set -euo pipefail; "
