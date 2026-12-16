@@ -200,6 +200,19 @@ upload_stream() {
   upload_finish "$artifact" "$tmp" "$code"
 }
 
+raw_to_upload() {
+  local dev="$1" offset="$2" size="$3" artifact="$4"
+  say "raw dump $dev offset=$offset size=$size -> $artifact"
+  if [[ -n "${HM_TEST:-}" ]]; then
+    printf 'test-%s\n' "$artifact" | upload_stream "$artifact"
+    return $?
+  fi
+  local zthreads="${HM_ZSTD_THREADS:-1}"
+  dd if="$dev" iflag=skip_bytes,count_bytes status=none bs=64K \
+    skip="$offset" count="$size" 2>/dev/null \
+    | zstd "-T${zthreads}" -3 -q -c | upload_stream "$artifact"
+}
+
 partclone_to_upload() {
   local dev="$1" pcl="$2" artifact="$3"
   local bin="partclone.${pcl}"
@@ -224,11 +237,25 @@ act_upload() {
   manifest="$(hm-linux-layout "$DISK")" || { say "Linux layout detection failed"; return 1; }
   local fw total
   fw="$(python3 -c "import json,sys; print(json.load(sys.stdin).get('boot_firmware','?'))" <<<"$manifest")"
-  total="$(python3 -c "import json,sys; print(len(json.load(sys.stdin)['volumes']))" <<<"$manifest")"
-  (( total > 0 )) || { say "no volumes to upload"; return 1; }
-  say "upload image='$IMAGE' disk=$DISK firmware=$fw volumes=$total"
+  local nboot nv
+  nboot="$(python3 -c "import json,sys; print(len(json.load(sys.stdin).get('boot_artifacts',[])))" <<<"$manifest")"
+  nv="$(python3 -c "import json,sys; print(len(json.load(sys.stdin)['volumes']))" <<<"$manifest")"
+  (( nv > 0 )) || { say "no volumes to upload"; return 1; }
+  local total=$((nboot + nv))
+  say "upload image='$IMAGE' disk=$DISK firmware=$fw boot=$nboot volumes=$nv"
   printf '%s' "$manifest" | upload_manifest "manifest.json" || { say "manifest upload failed"; return 1; }
-  local n=0 dev pcl art
+  local n=0 dev pcl art off sz
+  while IFS=$'\t' read -r dev off sz art; do
+    [[ -n "$art" ]] || continue
+    n=$((n + 1))
+    report progress "upload boot ${n}/${total} ${art}"
+    raw_to_upload "$dev" "$off" "$sz" "$art" || { say "failed boot artifact $art"; return 1; }
+  done < <(python3 -c "
+import json,sys
+m=json.load(sys.stdin)
+for a in m.get('boot_artifacts', []):
+    print(a['device'], a['offset_bytes'], a['size_bytes'], a['artifact'], sep='\t')
+" <<<"$manifest")
   while IFS=$'\t' read -r dev pcl art; do
     n=$((n + 1))
     report progress "upload ${n}/${total} ${art}"
@@ -239,11 +266,41 @@ m=json.load(sys.stdin)
 for v in m['volumes']:
     print(v['device'], v['partclone'], v['artifact'], sep='\t')
 " <<<"$manifest")
-  report info "upload complete: $IMAGE ($total volumes)"
+  report info "upload complete: $IMAGE (boot=$nboot volumes=$nv)"
   return 0
 }
-act_download() { check_disk "$DISK" || return 1; [[ -n "$IMAGE" ]] || { say "image required"; return 1; }
-                 say "[stub] would download '$IMAGE' and write it to $DISK"; sleep 3; }
+
+download_file() {
+  local artifact="$1" dest="$2"
+  curl -fsS --max-time 0 -o "$dest" -G \
+    --url "http://$SERVER:$PORT/api/agent/download/${IMAGE}/${artifact}" \
+    --data-urlencode "mac=$MAC"
+}
+
+act_download() {
+  check_disk "$DISK" || return 1
+  [[ -n "$IMAGE" ]] || { say "image required"; return 1; }
+  local store="/var/tmp/hm-dl-$$"
+  mkdir -p "$store"
+  trap 'rm -rf "$store"' RETURN
+  say "download image='$IMAGE' -> $DISK"
+  download_file "manifest.json" "$store/manifest.json" || { say "manifest download failed"; return 1; }
+  python3 -c "
+import json, subprocess, sys
+store, image, mac, server, port = sys.argv[1:6]
+m=json.load(open(f'{store}/manifest.json'))
+arts=[a['artifact'] for a in m.get('boot_artifacts',[])] + [v['artifact'] for v in m['volumes']]
+for a in arts:
+    subprocess.check_call([
+        'curl','-fsS','--max-time','0','-o',f'{store}/{a}',
+        f'http://{server}:{port}/api/agent/download/{image}/{a}?mac={mac}',
+    ])
+" "$store" "$IMAGE" "$MAC" "$SERVER" "$PORT" || { say "artifact download failed"; return 1; }
+  while IFS= read -r line; do say "plan: $line"; done < <(hm-linux-restore --plan "$store/manifest.json")
+  hm-linux-restore "$DISK" "$store" "$store/manifest.json" || { say "restore failed"; return 1; }
+  say "restore complete on $DISK"
+  return 0
+}
 
 # run_action <action> <id> <disk> <image>  -> returns 0 on success
 run_action() {

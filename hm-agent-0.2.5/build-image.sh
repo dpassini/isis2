@@ -83,6 +83,7 @@ umount_chroot() {
 write_agent_files() {
   install -D -m755 "$HERE/hm-agent" "$ROOT/usr/local/bin/hm-agent"
   install -D -m755 "$HERE/hm-linux-layout.py" "$ROOT/usr/local/bin/hm-linux-layout"
+  install -D -m755 "$HERE/hm-linux-restore.py" "$ROOT/usr/local/bin/hm-linux-restore"
   tr -d '[:space:]' < "$HERE/VERSION" > "$ROOT/etc/hm-version"     # shown in the web UI after check-in
   cat > "$ROOT/etc/systemd/system/hm-agent.service" <<'EOF'
 [Unit]

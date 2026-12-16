@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from urllib.parse import quote, urlparse
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -176,6 +176,21 @@ async def agent_upload_post(artifact: str, request: Request, mac: str, image: st
 async def agent_upload_put(artifact: str, request: Request, mac: str, image: str):
     """PUT + curl -T streams large partclone uploads without buffering in RAM."""
     return await _agent_upload(artifact, request, mac, image)
+
+
+@app.get("/api/agent/download/{image}/{artifact}")
+async def agent_download(image: str, artifact: str, mac: str, request: Request):
+    """Stream one manifest or artifact file to the agent (GET, no body buffering)."""
+    try:
+        await run_in_threadpool(
+            uploads.check_download_request, mac, image, artifact, client_ip(request)
+        )
+    except uploads.ValidationError as e:
+        raise HTTPException(400, str(e))
+    except uploads.NotFound as e:
+        raise HTTPException(404, str(e))
+    path = uploads.artifact_path(image, artifact)
+    return FileResponse(path, media_type="application/octet-stream", filename=artifact)
 
 
 @app.post("/api/agent/status", response_class=PlainTextResponse)

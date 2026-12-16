@@ -12,7 +12,9 @@ import subprocess
 import sys
 from typing import Any
 
-MANIFEST_FORMAT = 1
+MANIFEST_FORMAT = 2
+MBR512 = 512
+HEAD_2MIB = 2 * 1024 * 1024
 EFI_PARTTYPE = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
 BIOS_GRUB_FLAG = "bios_grub"
 
@@ -101,6 +103,66 @@ def roles_for_partition(part: dict, fstype: str) -> list[str]:
 def artifact_name(name: str, fstype: str) -> str:
     fs = fstype.lower().replace("fat32", "vfat")
     return f"{name}.{fs}.partclone.zst"
+
+
+def raw_artifact_name(name: str) -> str:
+    return f"{name}.raw.zst"
+
+
+def boot_artifacts_for_disk(disk: str, root: dict) -> list[dict]:
+    """Disk regions needed for BIOS/UEFI boot restore (not filesystems)."""
+    arts: list[dict] = []
+    pttype = disk_pttype({"blockdevices": [root]})
+
+    if pttype == "gpt":
+        # Includes protective MBR, primary GPT, and typical BIOS grub embed below ~2 MiB.
+        arts.append(
+            {
+                "id": "head_2mib",
+                "kind": "raw",
+                "device": disk,
+                "offset_bytes": 0,
+                "size_bytes": HEAD_2MIB,
+                "roles": ["gpt", "grub_embed", "bios", "uefi"],
+                "apply": "instead_of_partition_table",
+                "artifact": raw_artifact_name("disk.head_2mib"),
+            }
+        )
+    else:
+        # MBR + post-MBR grub embed (apply after sfdisk replays the DOS partition table).
+        arts.append(
+            {
+                "id": "head_2mib",
+                "kind": "raw",
+                "device": disk,
+                "offset_bytes": 0,
+                "size_bytes": HEAD_2MIB,
+                "roles": ["mbr", "grub_embed", "bios"],
+                "apply": "after_partition_table",
+                "artifact": raw_artifact_name("disk.head_2mib"),
+            }
+        )
+
+    for part in root.get("children") or []:
+        if part.get("type") != "part":
+            continue
+        if BIOS_GRUB_FLAG not in _flags(part):
+            continue
+        name = part.get("name") or ""
+        path = part.get("path") or f"/dev/{name}"
+        arts.append(
+            {
+                "id": f"{name}_bios_grub",
+                "kind": "raw_partition",
+                "device": path,
+                "offset_bytes": 0,
+                "size_bytes": int(part.get("size") or 0),
+                "roles": ["bios_grub"],
+                "apply": "after_partition_table",
+                "artifact": raw_artifact_name(f"{name}.bios_grub"),
+            }
+        )
+    return arts
 
 
 def boot_firmware(volumes: list[dict]) -> str:
@@ -258,6 +320,8 @@ def analyze_lsblk(disk: str, lsblk_root: dict, table_dump: str = "") -> dict:
     if not any(v.get("partclone") for v in volumes):
         raise ValueError("no supported filesystems found to upload")
 
+    boot_artifacts = boot_artifacts_for_disk(disk, root)
+
     manifest: dict[str, Any] = {
         "format": MANIFEST_FORMAT,
         "kind": "linux-disk",
@@ -267,6 +331,7 @@ def analyze_lsblk(disk: str, lsblk_root: dict, table_dump: str = "") -> dict:
         "partition_table": disk_pttype(lsblk_root),
         "boot_firmware": fw,
         "partition_table_dump": table_dump,
+        "boot_artifacts": boot_artifacts,
         "volumes": volumes,
         "skipped": skipped,
     }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.5
+- Linux upload manifest v2: **boot artifacts** (`disk.head_2mib.raw.zst`, `*.bios_grub.raw.zst`, …).
+- **download** action: fetch manifest + artifacts, `hm-linux-restore` replays layout, boot bits, partclone.
+
 ## 0.2.4
 - Partclone uploads use **PUT + `curl -T -`** so curl does not buffer the whole image in
   RAM (fixes OOM kills). Manifest stays POST. Default `zstd -T1 -3` (`HM_ZSTD_THREADS`).

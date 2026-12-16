@@ -89,7 +89,8 @@ Restart after changes: `sudo systemctl restart hm-webapp`.
 | `POST /api/agent/next` | mac | `action=none` or `action=wipe`, `action_id=`, `disk=`, `image=`, `after=`; `action=checkin` if unregistered |
 | `POST /api/agent/status` | mac, status (started/running/progress/done/failed/info), detail, action_id | `ok` |
 | `POST /api/agent/upload/{artifact}?mac=&image=` | small body (`manifest.json`) | `ok bytes=N` |
-| `PUT /api/agent/upload/{artifact}?mac=&image=` | streamed body (`*.partclone.zst`; use with `curl -T -`) | `ok bytes=N` |
+| `PUT /api/agent/upload/{artifact}?mac=&image=` | streamed body (`*.partclone.zst`, `*.raw.zst`; use with `curl -T -`) | `ok bytes=N` |
+| `GET /api/agent/download/{image}/{artifact}?mac=` | stream one stored artifact | raw bytes |
 | `GET /boot` | mac, uuid, serial, manufacturer, product | iPXE script |
 
 Replies are plain `key=value` lines so the bash agent needs no JSON tooling.

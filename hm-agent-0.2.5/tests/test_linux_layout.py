@@ -85,11 +85,14 @@ class TestLinuxLayout(unittest.TestCase):
         root = [v for v in m["volumes"] if "root" in v["roles"]]
         self.assertEqual(len(root), 1)
         self.assertEqual(root[0]["id"], "sda2")
+        ids = [a["id"] for a in m.get("boot_artifacts", [])]
+        self.assertIn("head_2mib", ids)
 
     def test_bios_without_esp(self):
         m = layout.analyze_lsblk("/dev/sda", BIOS_LSBLK)
         self.assertEqual(m["boot_firmware"], "bios")
         self.assertEqual(len(m["volumes"]), 2)
+        self.assertTrue(m.get("boot_artifacts"))
 
     def test_lvm_pv_skips_partition_images_lvs(self):
         data = {

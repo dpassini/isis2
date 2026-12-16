@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.11
+- Accept `*.raw.zst` upload artifacts; `GET /api/agent/download/{image}/{artifact}` for restore.
+
 ## 0.1.10
 - `PUT /api/agent/upload/{artifact}` (same handler as POST) for streamed partclone uploads.
 

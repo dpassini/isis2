@@ -6,10 +6,10 @@ from pathlib import Path
 from typing import AsyncIterator
 
 from . import config, db
-from .core import IMAGE_RE, ValidationError, norm_mac, upsert_host
+from .core import IMAGE_RE, NotFound, ValidationError, norm_mac, upsert_host
 
 ARTIFACT_RE = re.compile(
-    r"^(manifest\.json|[a-z0-9][a-z0-9.-]*\.partclone\.zst)$"
+    r"^(manifest\.json|[a-z0-9][a-z0-9._-]*\.(partclone|raw)\.zst)$"
 )
 
 
@@ -77,3 +77,23 @@ async def save_artifact(image: str, artifact: str, chunks: AsyncIterator[bytes])
         tmp_path.unlink(missing_ok=True)
         raise
     return nbytes
+
+
+def artifact_path(image: str, artifact: str) -> Path:
+    validate_artifact(artifact)
+    if not IMAGE_RE.match(image):
+        raise ValidationError("bad image name")
+    path = image_dir(image) / artifact
+    if not path.is_file():
+        raise NotFound(f"missing artifact {artifact}")
+    return path
+
+
+def check_download_request(mac: str, image: str, artifact: str, ip: str = "") -> None:
+    conn = db.connect()
+    try:
+        with db.tx(conn):
+            check_upload(conn, mac, image, artifact, ip)
+        artifact_path(image, artifact)
+    finally:
+        conn.close()

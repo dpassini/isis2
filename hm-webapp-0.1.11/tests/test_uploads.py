@@ -27,6 +27,7 @@ class TestUploads(unittest.TestCase):
     def test_artifact_names(self):
         uploads.validate_artifact("manifest.json")
         uploads.validate_artifact("sda2.ext4.partclone.zst")
+        uploads.validate_artifact("disk.head_2mib.raw.zst")
         for bad in ("../x", "evil.exe", "sda2/partclone.zst"):
             with self.assertRaises(core.ValidationError):
                 uploads.validate_artifact(bad)

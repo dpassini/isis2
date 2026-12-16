@@ -55,13 +55,11 @@ hm.mac=<mac>           override detected MAC (debugging)
 
 The agent checks in with a hardware inventory, runs the cmdline action, then polls
 the web app for more work (wait mode). Without `hm.server` it runs standalone.
-`upload` detects Linux partition/LVM layout (`hm-linux-layout`), streams each filesystem
-with `partclone.* | zstd` to hm-webapp (`PUT` + `curl -T -` for partclone, `POST` for
-manifest). Large uploads must stream; `curl --data-binary` OOMs on big disks. Optional:
-`HM_ZSTD_THREADS` (default `1`). Stores a
-`manifest.json` (GPT/MBR layout, UEFI vs BIOS hints, `sfdisk -d` dump) for a future
-restore path. LUKS/BitLocker and Windows NTFS imaging are not handled yet.
-`wipe` and `download` are still stubs.
+`upload` uses `hm-linux-layout` (manifest v2): partition table (`sfdisk -d`), **boot
+blocks** (first 2 MiB and `bios_grub` partitions), and filesystems via `partclone | zstd`
+(`PUT` + `curl -T -`). `download` pulls the same artifacts and runs `hm-linux-restore`.
+UEFI relies on ESP in `volumes` (vfat partclone) plus GPT head image; re-test after BIOS
+restore works. LUKS/Windows/BitLocker not handled. `wipe` is still a stub.
 
 ## Testing
 
