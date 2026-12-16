@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 import json
+import os
 import shlex
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlencode
 
 APPLY_ORDER = ("instead_of_partition_table", "after_partition_table", "after_volumes")
+
+# Match upload (`-c -s DEV -o -`). Do not pass `-b` (that is dev-to-dev mode, not batch).
+PARTCLONE_RESTORE_OPTS = "-r -s - -F -C -I"
 
 
 def load_manifest(path: str) -> dict:
@@ -73,14 +78,37 @@ def dd_restore_url(url: str, device: str, offset: int) -> None:
     subprocess.check_call(["bash", "-c", script])
 
 
+def partclone_restore_argv(pcl: str, dest: str) -> list[str]:
+    return [
+        f"partclone.{pcl}",
+        "-r",
+        "-s",
+        "-",
+        "-o",
+        dest,
+        "-F",
+        "-C",
+        "-I",
+    ]
+
+
+def assert_block_dev(path: str) -> None:
+    if not os.path.exists(path):
+        raise RuntimeError(f"partition device not present: {path}")
+
+
 def partclone_restore_url(url: str, pcl: str, dest: str) -> None:
+    assert_block_dev(dest)
     bin_name = f"partclone.{pcl}"
-    # -r restore (stdin image -> partition). Without -r partclone tries to "backup" to the device.
     script = (
         f"curl -fsS --max-time 0 {shlex.quote(url)} | zstd -d | "
-        f"{bin_name} -r -b -s - -o {shlex.quote(dest)}"
+        f"{bin_name} {PARTCLONE_RESTORE_OPTS} -o {shlex.quote(dest)}"
     )
-    subprocess.check_call(["bash", "-c", script])
+    try:
+        subprocess.check_call(["bash", "-c", script])
+    except subprocess.CalledProcessError:
+        _hint_partclone_log()
+        raise
 
 
 def dd_restore(src: Path, device: str, offset: int, size: int, zstd: bool = True) -> None:
@@ -98,19 +126,35 @@ def dd_restore(src: Path, device: str, offset: int, size: int, zstd: bool = True
     subprocess.check_call(cmd)
 
 
+def _hint_partclone_log() -> None:
+    log = Path("/var/log/partclone.log")
+    if log.is_file():
+        tail = log.read_text(errors="replace").splitlines()[-8:]
+        if tail:
+            print("hm-linux-restore: partclone.log (last lines):", file=sys.stderr)
+            for line in tail:
+                print(f"  {line}", file=sys.stderr)
+
+
 def partclone_restore(pcl: str, src: Path, dest: str, zstd: bool = True) -> None:
+    assert_block_dev(dest)
     bin_name = f"partclone.{pcl}"
-    if zstd:
-        script = f"zstd -d -c {src!s} | {bin_name} -r -b -s - -o {dest}"
-        subprocess.check_call(["bash", "-c", script])
-    else:
-        with open(src, "rb") as f:
-            subprocess.check_call([bin_name, "-r", "-b", "-s", "-", "-o", dest], stdin=f)
+    try:
+        if zstd:
+            script = f"zstd -d -c {src!s} | {bin_name} {PARTCLONE_RESTORE_OPTS} -o {dest}"
+            subprocess.check_call(["bash", "-c", script])
+        else:
+            with open(src, "rb") as f:
+                subprocess.check_call(partclone_restore_argv(pcl, dest), stdin=f)
+    except subprocess.CalledProcessError:
+        _hint_partclone_log()
+        raise
 
 
 def refresh_partition_table(disk: str) -> None:
     subprocess.run(["partprobe", disk], check=False, stderr=subprocess.DEVNULL)
     subprocess.run(["blockdev", "--rereadpt", disk], check=False, stderr=subprocess.DEVNULL)
+    time.sleep(1)
 
 
 def restore_disk(disk: str, manifest: dict, store: Path) -> None:

@@ -31,6 +31,13 @@ class TestRestore(unittest.TestCase):
         self.assertIn("disk-head", steps[0])
         self.assertNotIn("sfdisk", steps[0].lower())
 
+    def test_partclone_restore_argv(self):
+        argv = restore.partclone_restore_argv("extfs", "/dev/sda1")
+        self.assertEqual(argv[0], "partclone.extfs")
+        self.assertIn("-r", argv)
+        self.assertNotIn("-b", argv)
+        self.assertEqual(argv[argv.index("-o") + 1], "/dev/sda1")
+
 
 if __name__ == "__main__":
     unittest.main()

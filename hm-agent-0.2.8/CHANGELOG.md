@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.8
+- Remove mistaken **`-b`** on partclone restore (`-b` is dev-to-dev mode, not used on upload).
+- Restore uses `-r -s - -o DEV -F -C -I`; log tail from `/var/log/partclone.log` on failure.
+
 ## 0.2.7
 - Fix partclone **restore**: use `-r` (was missing; caused `clone: open - error` and curl 23).
 - `partprobe` / `blockdev --rereadpt` after rewriting the partition table / disk head.
