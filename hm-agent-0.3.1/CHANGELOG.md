@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+- Fix multicast PXE boot: stop clearing `MCAST_ROLE` / `MCAST_PASS` after reading them from
+  `hm.role` / `hm.mcast_pass` on the kernel command line.
+
 ## 0.3.0
 - **`multicast_download`**: sender `curl | tee>(local restore) | openssl | udp-sender` per artifact;
   receivers `udp-receiver --pipe decrypt|zstd|dd/partclone`. Manifest over HTTP; 2 MiB head zero;

@@ -31,6 +31,9 @@ templates = Jinja2Templates(directory=str(config.APP_DIR / "templates"))
 filters.register(templates.env)
 templates.env.globals["version"] = config.VERSION
 templates.env.globals["ACTIONS"] = core.ACTIONS
+templates.env.globals["HOST_QUEUE_ACTIONS"] = tuple(
+    a for a in core.ACTIONS if a != "multicast_download"
+)
 templates.env.globals["NEEDS_DISK"] = core.NEEDS_DISK
 templates.env.globals["NEEDS_IMAGE"] = core.NEEDS_IMAGE
 templates.env.globals["AFTER_CHOICES"] = core.AFTER_CHOICES

@@ -45,10 +45,6 @@ MCAST_MAX_WAIT="${P[max_wait]:-80}"
 POLL=5
 CUR_ID=""
 MAC=""
-MCAST_ROLE=""
-MCAST_PASS=""
-MCAST_MIN_WAIT=20
-MCAST_MAX_WAIT=80
 
 declare -A R=()
 

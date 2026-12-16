@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.2.1
+- Reject queuing `multicast_download` from the per-host form (use Deploy groups only).
 - Multicast deploy: action status **`missed`** for hosts that never join before the sender
   finishes; **`failed`** unchanged for real errors (sender abort marks in-flight receivers failed).
 - DB schema v3; `multicast_session_actions` links session ↔ queued actions.

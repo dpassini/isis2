@@ -25,7 +25,7 @@
   <form method="post" action="/hosts/{{ h.id }}/actions" id="actionform">
     <label>Action
       <select name="action" id="f_action">
-        {% for a in ACTIONS %}<option value="{{ a }}">{{ a }}</option>{% endfor %}
+        {% for a in HOST_QUEUE_ACTIONS %}<option value="{{ a }}">{{ a }}</option>{% endfor %}
       </select>
     </label>
     <label id="row_disk">Disk

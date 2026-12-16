@@ -183,6 +183,10 @@ def validate_action(action, disk="", image="", after="wait"):
         if not IMAGE_RE.match(image):
             raise ValidationError("An image name (letters, digits, . _ -) is required.")
         args["image"] = image
+    if action == "multicast_download":
+        raise ValidationError(
+            "Multicast deploy must be started from Deploy groups, not the per-host action form."
+        )
     return action, args, after
 
 
