@@ -280,24 +280,14 @@ download_file() {
 act_download() {
   check_disk "$DISK" || return 1
   [[ -n "$IMAGE" ]] || { say "image required"; return 1; }
-  local store="/var/tmp/hm-dl-$$"
-  mkdir -p "$store"
-  trap 'rm -rf "$store"' RETURN
-  say "download image='$IMAGE' -> $DISK"
-  download_file "manifest.json" "$store/manifest.json" || { say "manifest download failed"; return 1; }
-  python3 -c "
-import json, subprocess, sys
-store, image, mac, server, port = sys.argv[1:6]
-m=json.load(open(f'{store}/manifest.json'))
-arts=[a['artifact'] for a in m.get('boot_artifacts',[])] + [v['artifact'] for v in m['volumes']]
-for a in arts:
-    subprocess.check_call([
-        'curl','-fsS','--max-time','0','-o',f'{store}/{a}',
-        f'http://{server}:{port}/api/agent/download/{image}/{a}?mac={mac}',
-    ])
-" "$store" "$IMAGE" "$MAC" "$SERVER" "$PORT" || { say "artifact download failed"; return 1; }
-  while IFS= read -r line; do say "plan: $line"; done < <(hm-linux-restore --plan "$store/manifest.json")
-  hm-linux-restore "$DISK" "$store" "$store/manifest.json" || { say "restore failed"; return 1; }
+  local mpath
+  mpath="$(mktemp /var/tmp/hm-manifest.XXXXXX.json)"
+  say "download image='$IMAGE' -> $DISK (streaming restore, no local image cache)"
+  download_file "manifest.json" "$mpath" || { rm -f "$mpath"; say "manifest download failed"; return 1; }
+  while IFS= read -r line; do say "plan: $line"; done < <(hm-linux-restore --plan "$mpath")
+  hm-linux-restore --stream "$DISK" "$mpath" "$SERVER" "$PORT" "$IMAGE" "$MAC" \
+    || { rm -f "$mpath"; say "restore failed"; return 1; }
+  rm -f "$mpath"
   say "restore complete on $DISK"
   return 0
 }

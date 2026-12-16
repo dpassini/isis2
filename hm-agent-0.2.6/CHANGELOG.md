@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.6
+- **download** streams each artifact (`curl | zstd | dd/partclone`) instead of filling
+  `/var/tmp` (fixes curl exit 23 / OOM on live images). Fix spurious `store: unbound variable`.
+
 ## 0.2.5
 - Linux upload manifest v2: **boot artifacts** (`disk.head_2mib.raw.zst`, `*.bios_grub.raw.zst`, …).
 - **download** action: fetch manifest + artifacts, `hm-linux-restore` replays layout, boot bits, partclone.

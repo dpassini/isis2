@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+import shlex
 import subprocess
 import sys
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote, urlencode
 
 APPLY_ORDER = ("instead_of_partition_table", "after_partition_table", "after_volumes")
 
@@ -55,6 +57,29 @@ def sfdisk_restore(disk: str, dump: str) -> None:
     )
     if proc.returncode != 0:
         raise RuntimeError(proc.stderr.strip() or "sfdisk failed")
+
+
+def download_url(server: str, port: str, image: str, artifact: str, mac: str) -> str:
+    q = urlencode({"mac": mac})
+    return f"http://{server}:{port}/api/agent/download/{quote(image)}/{quote(artifact)}?{q}"
+
+
+def dd_restore_url(url: str, device: str, offset: int) -> None:
+    script = (
+        f"curl -fsS --max-time 0 {shlex.quote(url)} | zstd -d | "
+        f"dd of={shlex.quote(device)} bs=64K iflag=fullblock oflag=seek_bytes "
+        f"seek={offset} conv=notrunc status=none"
+    )
+    subprocess.check_call(["bash", "-c", script])
+
+
+def partclone_restore_url(url: str, pcl: str, dest: str) -> None:
+    bin_name = f"partclone.{pcl}"
+    script = (
+        f"curl -fsS --max-time 0 {shlex.quote(url)} | zstd -d | "
+        f"{bin_name} -b -s - -o {shlex.quote(dest)}"
+    )
+    subprocess.check_call(["bash", "-c", script])
 
 
 def dd_restore(src: Path, device: str, offset: int, size: int, zstd: bool = True) -> None:
@@ -111,8 +136,37 @@ def restore_disk(disk: str, manifest: dict, store: Path) -> None:
 def _map_part_device(source_disk: str, target_disk: str, path: str) -> str:
     if path.startswith(source_disk):
         return target_disk + path[len(source_disk):]
-    # LVM paths unchanged except whole-disk substitution not applied
     return path
+
+
+def restore_disk_streaming(
+    disk: str, manifest: dict, server: str, port: str, image: str, mac: str
+) -> None:
+    """Pull artifacts over HTTP and write straight to disk (no local image copy)."""
+    groups = artifacts_by_apply(manifest)
+    src = manifest.get("source_disk", "")
+
+    for art in groups["instead_of_partition_table"]:
+        url = download_url(server, port, image, art["artifact"], mac)
+        dd_restore_url(url, disk, art["offset_bytes"])
+
+    if not groups["instead_of_partition_table"]:
+        sfdisk_restore(disk, manifest.get("partition_table_dump") or "")
+
+    for art in groups["after_partition_table"]:
+        tgt = disk if art.get("kind") == "raw" else _map_part_device(src, disk, art["device"])
+        url = download_url(server, port, image, art["artifact"], mac)
+        dd_restore_url(url, tgt, art["offset_bytes"])
+
+    for vol in manifest.get("volumes") or []:
+        dev = _map_part_device(src, disk, vol["device"])
+        url = download_url(server, port, image, vol["artifact"], mac)
+        partclone_restore_url(url, vol["partclone"], dev)
+
+    for art in groups["after_volumes"]:
+        tgt = _map_part_device(src, disk, art["device"])
+        url = download_url(server, port, image, art["artifact"], mac)
+        dd_restore_url(url, tgt, art["offset_bytes"])
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -122,8 +176,18 @@ def main(argv: list[str] | None = None) -> int:
         for line in restore_plan(manifest):
             print(line)
         return 0
+    if len(args) >= 7 and args[0] == "--stream":
+        _, disk, manifest_s, server, port, image, mac = args[:7]
+        manifest = load_manifest(manifest_s)
+        try:
+            restore_disk_streaming(disk, manifest, server, port, image, mac)
+        except (ValueError, RuntimeError, subprocess.CalledProcessError) as e:
+            print(f"hm-linux-restore: {e}", file=sys.stderr)
+            return 1
+        return 0
     if len(args) != 3:
         print("usage: hm-linux-restore /dev/sdX artifact-dir manifest.json", file=sys.stderr)
+        print("       hm-linux-restore --stream /dev/sdX manifest.json SERVER PORT IMAGE MAC", file=sys.stderr)
         print("       hm-linux-restore --plan manifest.json", file=sys.stderr)
         return 2
     disk, store_s, manifest_s = args
