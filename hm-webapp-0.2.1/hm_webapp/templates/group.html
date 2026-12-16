@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block title %}{{ g.name }} - Deploy group{% endblock %}
+{% block content %}
+<p><a href="/groups">&larr; Deploy groups</a></p>
+<h1>{{ g.name }}</h1>
+{% if g.notes %}<p class="muted">{{ g.notes }}</p>{% endif %}
+
+<section>
+  <h2>Members</h2>
+  <p class="muted">Exactly one <strong>sender</strong> (pulls from server + casts). All others are receivers.</p>
+  {% if g.members %}
+  <div class="scroll"><table>
+    <thead><tr><th>Host</th><th>MAC</th><th>Role</th><th></th></tr></thead>
+    <tbody>
+    {% for m in g.members %}
+      <tr>
+        <td><a href="/hosts/{{ m.host_id }}">{{ m.name }}</a></td>
+        <td class="mono">{{ m.mac }}</td>
+        <td>{{ m.role }}</td>
+        <td>
+          <form method="post" action="/groups/{{ g.id }}/members/{{ m.host_id }}/remove" style="display:inline">
+            <button type="submit" class="small">Remove</button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+  <p class="muted">No members yet.</p>
+  {% endif %}
+
+  <h3>Add host</h3>
+  <form method="post" action="/groups/{{ g.id }}/members">
+    <label>Host
+      <select name="host_id" required>
+        {% for h in all_hosts %}
+        <option value="{{ h.id }}">{{ h.name }} ({{ h.mac }})</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Role
+      <select name="role">
+        <option value="receiver">receiver</option>
+        <option value="sender">sender</option>
+      </select>
+    </label>
+    <button type="submit">Add / update</button>
+  </form>
+</section>
+
+<section class="danger">
+  <h2>Multicast deploy</h2>
+  <p class="muted">Queues <code>multicast_download</code> on every member. Hosts that never start before the sender
+    finishes are marked <strong>missed</strong>; install errors stay <strong>failed</strong>.
+    Each host zeros the first 2 MiB of the disk,
+    fetches the manifest over HTTP, replays partition layout locally, then joins one udpcast round per artifact.
+    Stream is encrypted with a per-session passphrase (not stored in the event log).</p>
+  <form method="post" action="/groups/{{ g.id }}/deploy" id="deployform">
+    <label>Image name <input name="image" required placeholder="debian.img" pattern="[A-Za-z0-9._-]+"></label>
+    <label>Target disk <input name="disk" required value="/dev/sda" pattern="/dev/.+"></label>
+    <label>Wait for receivers (seconds)
+      <input name="min_wait" type="number" value="20" min="0" max="600" title="min-wait">
+      –
+      <input name="max_wait" type="number" value="80" min="0" max="3600" title="max-wait">
+    </label>
+    <label>When finished
+      <select name="after">
+        {% for a in AFTER_CHOICES %}
+        <option value="{{ a }}" {{ "selected" if a == "reboot" }}>{{ a }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit">Start multicast deploy</button>
+  </form>
+</section>
+
+<section>
+  <form method="post" action="/groups/{{ g.id }}/delete" onsubmit="return confirm('Delete group {{ g.name }}?')">
+    <button type="submit" class="small danger">Delete group</button>
+  </form>
+</section>
+
+<script>
+document.getElementById('deployform').addEventListener('submit', function (e) {
+  if (!confirm('Start MULTICAST deploy on ALL members of {{ g.name }}?\\n\\nSender pulls from server; receivers must be on the same VLAN.')) {
+    e.preventDefault();
+  }
+});
+</script>
+{% endblock %}

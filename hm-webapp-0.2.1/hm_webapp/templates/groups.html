@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Deploy groups - Host Manager{% endblock %}
+{% block content %}
+<p><a href="/">&larr; All hosts</a></p>
+<h1>Deploy groups</h1>
+<p class="muted">Multicast download: one <strong>sender</strong> pulls each artifact from the server;
+<strong>receivers</strong> get the same stream over udpcast (encrypted). All hosts use the same target disk path.</p>
+
+<section>
+  <h2>New group</h2>
+  <form method="post" action="/groups">
+    <label>Name <input name="name" required maxlength="63" placeholder="lab-rack-1"></label>
+    <label>Notes <textarea name="notes" rows="2" maxlength="500"></textarea></label>
+    <button type="submit">Create</button>
+  </form>
+</section>
+
+<section>
+  <h2>Groups</h2>
+  {% if not groups %}
+  <p class="muted">No groups yet.</p>
+  {% else %}
+  <div class="scroll"><table>
+    <thead><tr><th>Name</th><th>Members</th><th>Notes</th></tr></thead>
+    <tbody>
+    {% for g in groups %}
+      <tr>
+        <td><a href="/groups/{{ g.id }}">{{ g.name }}</a></td>
+        <td>{{ g.n_members }}</td>
+        <td>{{ g.notes or "-" }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+</section>
+{% endblock %}
