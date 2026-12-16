@@ -65,12 +65,12 @@ class TestValidation(unittest.TestCase):
             self.assertIsNone(core.norm_mac(bad), bad)
 
     def test_validate_action(self):
-        self.assertEqual(core.validate_action("wipe", disk="/dev/sda"),
-                         ("wipe", {"disk": "/dev/sda"}, "wait"))
+        self.assertEqual(core.validate_action("wipe"), ("wipe", {}, "wait"))
+        self.assertEqual(core.validate_action("wipe", disk="/dev/sda"), ("wipe", {}, "wait"))
         self.assertEqual(core.validate_action("download", "/dev/nvme0n1", "win11-base", "reboot"),
                          ("download", {"disk": "/dev/nvme0n1", "image": "win11-base"}, "reboot"))
-        for args in [("wipe", ""), ("wipe", "sda"), ("wipe", "/dev/sda\nkernel evil"),
-                     ("wipe", "/dev/../etc/passwd"), ("wipe", "/dev/sda extra=1"),
+        for args in [("upload", ""), ("upload", "sda"), ("upload", "/dev/sda\nkernel evil"),
+                     ("upload", "/dev/../etc/passwd"), ("upload", "/dev/sda extra=1"),
                      ("upload", "/dev/sda", ""), ("upload", "/dev/sda", "bad name"),
                      ("format", "/dev/sda"), ("shell", "", "", "explode")]:
             with self.assertRaises(core.ValidationError, msg=str(args)):
@@ -172,7 +172,7 @@ class TestActions(Base):
         _, _, d = self.boot()
         self.assertEqual(d["kind"], "agent")
         self.assertEqual(d["params"]["action"], "wipe")
-        self.assertEqual(d["params"]["disk"], "/dev/sda")
+        self.assertNotIn("disk", d["params"])
         self.assertEqual(d["params"]["action_id"], aid)
         self.assertEqual(self.status(aid), "dispatched")
         _, _, d2 = self.boot()                       # reboot: must NOT wipe again

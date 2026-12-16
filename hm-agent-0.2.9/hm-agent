@@ -14,7 +14,7 @@
 # then poll the server for new work ("wait mode") until told otherwise.
 #
 # upload: detects Linux layout, partclone|zstd streams to hm-webapp.
-# wipe/download are still STUBS. Windows/BitLocker upload comes later.
+# wipe: zeros every whole-disk block device on the host. Windows/BitLocker upload comes later.
 
 AGENT_VERSION="$(tr -d '[:space:]' < /etc/hm-version 2>/dev/null || true)"
 AGENT_VERSION="${AGENT_VERSION:-dev}"   # stamped into the image by build-image.sh
@@ -139,6 +139,17 @@ check_disk() {
   return 0
 }
 
+# Whole-disk block devices eligible for wipe (no partitions, loops, or optical).
+list_wipe_disks() {
+  # -d disks only, -p paths, -e 7,11 loop and sr
+  lsblk -dpn -o NAME,TYPE -e 7,11 2>/dev/null | awk '$2=="disk" {print $1}'
+}
+
+disk_tree_mounted() {
+  local d="$1"
+  lsblk -nr -o MOUNTPOINTS "$d" 2>/dev/null | grep -q '[^[:space:]]'
+}
+
 # ------------------------------------------------------------ actions
 act_info() {
   echo "----- system -----"; dmi system-manufacturer; dmi system-product-name; dmi system-serial-number
@@ -155,7 +166,52 @@ act_rescue() {
   say "Mount something with: mount /dev/sdXN /mnt"
 }
 
-act_wipe()     { check_disk "$DISK" || return 1; say "[stub] would wipe $DISK"; sleep 3; }
+act_wipe() {
+  # Deactivate volume groups so partitions are not busy; pxelinux root is not on these disks.
+  swapoff -a 2>/dev/null || true
+  vgchange -an 2>/dev/null || true
+
+  local -a disks=()
+  local d sz n=0 total
+  while IFS= read -r d; do
+    [[ -n "$d" && -b "$d" ]] || continue
+    [[ "$(lsblk -ndo TYPE "$d" 2>/dev/null)" == "disk" ]] || continue
+    case "$d" in
+      /dev/zram*|/dev/ram*) continue ;;
+    esac
+    if disk_tree_mounted "$d"; then
+      say "skip $d (a partition is mounted)"
+      continue
+    fi
+    disks+=("$d")
+  done < <(list_wipe_disks)
+
+  total=${#disks[@]}
+  if (( total == 0 )); then
+    say "no unmounted whole-disk devices to wipe"
+    return 1
+  fi
+
+  say "wipe: zero-filling $total disk(s): ${disks[*]}"
+  [[ -z "${DISK:-}" ]] || say "(hm.disk=$DISK is ignored; wipe always targets every disk)"
+
+  for d in "${disks[@]}"; do
+    n=$((n + 1))
+    sz="$(lsblk -dn -o SIZE "$d" 2>/dev/null || echo "?")"
+    report progress "wipe ${n}/${total} zeroing $d ($sz)"
+    say "dd if=/dev/zero of=$d bs=1M (entire device, $sz)"
+    if [[ -n "${HM_TEST:-}" ]]; then
+      say "TEST: skipped dd on $d"
+      continue
+    fi
+    if ! dd if=/dev/zero of="$d" bs=1M status=progress conv=fsync; then
+      say "dd failed on $d"
+      return 1
+    fi
+  done
+  say "wipe complete ($total disk(s) zeroed)"
+  return 0
+}
 
 # Small bodies (manifest.json): POST. Large partclone streams: PUT + curl -T (chunked read).
 # curl --data-binary @- buffers the entire stdin in RAM and will OOM on big disks.

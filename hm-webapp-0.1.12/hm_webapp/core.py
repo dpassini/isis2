@@ -16,7 +16,7 @@ IMAGE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 IFACE_RE = re.compile(r"^[A-Za-z0-9._-]{1,40}$")
 
 ACTIONS = ("wait", "shell", "info", "rescue", "wipe", "upload", "download")
-NEEDS_DISK = ("wipe", "upload", "download")
+NEEDS_DISK = ("upload", "download")
 NEEDS_IMAGE = ("upload", "download")
 AFTER_CHOICES = ("wait", "reboot", "poweroff")
 STATUS_REPORTS = ("started", "running", "progress", "done", "failed", "info")
@@ -172,6 +172,7 @@ def validate_action(action, disk="", image="", after="wait"):
     if after not in AFTER_CHOICES:
         raise ValidationError(f"Unknown 'after' choice '{after}'.")
     args = {}
+    # wipe zeros every local disk on the agent; disk field (if submitted) is not used.
     if action in NEEDS_DISK:
         if not DISK_RE.match(disk) or ".." in disk:
             raise ValidationError("A valid disk like /dev/sda is required.")

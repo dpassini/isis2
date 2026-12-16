@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.9
+- **`wipe`**: `dd if=/dev/zero` over **every** unmounted whole-disk block device (loops/optical
+  and zram excluded). Deactivates LVM/swap first; reports progress per disk.
+
 ## 0.2.8
 - Remove mistaken **`-b`** on partclone restore (`-b` is dev-to-dev mode, not used on upload).
 - Restore uses `-r -s - -o DEV -F -C -I`; log tail from `/var/log/partclone.log` on failure.

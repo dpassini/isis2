@@ -112,8 +112,7 @@
 
   document.getElementById('actionform').addEventListener('submit', function (e) {
     if (sel.value === 'wipe') {
-      var d = document.getElementById('f_disk').value;
-      if (!confirm('ERASE ' + d + ' on {{ h.name }}? This cannot be undone.')) e.preventDefault();
+      if (!confirm('ERASE ALL LOCAL DISKS on {{ h.name }}?\\n\\nEvery whole-disk device will be zeroed with dd. This cannot be undone.')) e.preventDefault();
     }
   });
 })();

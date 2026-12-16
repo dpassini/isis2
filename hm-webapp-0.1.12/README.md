@@ -114,6 +114,7 @@ containing a top-level `hm-webapp-<version>/` directory.
 
 ## Not built yet
 
-Linux upload needs hm-agent 0.2.1+ and hm-webapp 0.1.2+; wipe/download in the agent,
+Linux upload needs hm-agent 0.2.1+ and hm-webapp 0.1.2+; **wipe** (0.2.9+) zeros all disks;
+download in the agent,
 Windows/BitLocker upload, image management UI, per-host agent tokens,
 IPMI/Wake-on-LAN to reboot hosts into the agent, multi-user accounts.

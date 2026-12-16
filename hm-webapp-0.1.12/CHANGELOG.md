@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.12
+- **wipe** no longer requires a disk in the UI/API; the agent zeros **all** local disks.
+
 ## 0.1.11
 - Accept `*.raw.zst` upload artifacts; `GET /api/agent/download/{image}/{artifact}` for restore.
 

@@ -59,7 +59,8 @@ the web app for more work (wait mode). Without `hm.server` it runs standalone.
 blocks** (first 2 MiB and `bios_grub` partitions), and filesystems via `partclone | zstd`
 (`PUT` + `curl -T -`). `download` pulls the same artifacts and runs `hm-linux-restore`.
 UEFI relies on ESP in `volumes` (vfat partclone) plus GPT head image; re-test after BIOS
-restore works. LUKS/Windows/BitLocker not handled. `wipe` is still a stub.
+restore works. **`wipe`** zero-fills every local whole-disk device (not a single-disk action).
+LUKS/Windows/BitLocker not handled.
 
 ## Testing
 
