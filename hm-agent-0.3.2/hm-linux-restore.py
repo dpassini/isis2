@@ -402,21 +402,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"hm-linux-restore: {e}", file=sys.stderr)
             return 1
         return 0
-    if len(args) >= 12 and args[0] == "--multicast":
-        (
-            _,
-            role,
-            disk,
-            manifest_s,
-            server,
-            port,
-            image,
-            mac,
-            mcast_pass,
-            min_w,
-            max_w,
-        ) = args[:12]
-        iface = args[12] if len(args) > 12 else "eth0"
+    if len(args) >= 11 and args[0] == "--multicast":
+        _, role, disk, manifest_s, server, port, image, mac, mcast_pass, min_w, max_w = args[:11]
+        iface = args[11] if len(args) > 11 else "eth0"
         manifest = load_manifest(manifest_s)
         cfg = MulticastConfig(
             role=role,

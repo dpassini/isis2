@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.3.2
+- Fix `--multicast` CLI parsing (`ValueError: too many values to unpack`).
+
 ## 0.3.1
 - Fix multicast PXE boot: stop clearing `MCAST_ROLE` / `MCAST_PASS` after reading them from
   `hm.role` / `hm.mcast_pass` on the kernel command line.
