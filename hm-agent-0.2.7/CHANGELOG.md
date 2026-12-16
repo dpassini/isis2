@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.7
+- Fix partclone **restore**: use `-r` (was missing; caused `clone: open - error` and curl 23).
+- `partprobe` / `blockdev --rereadpt` after rewriting the partition table / disk head.
+
 ## 0.2.6
 - **download** streams each artifact (`curl | zstd | dd/partclone`) instead of filling
   `/var/tmp` (fixes curl exit 23 / OOM on live images). Fix spurious `store: unbound variable`.

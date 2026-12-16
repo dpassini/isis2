@@ -75,9 +75,10 @@ def dd_restore_url(url: str, device: str, offset: int) -> None:
 
 def partclone_restore_url(url: str, pcl: str, dest: str) -> None:
     bin_name = f"partclone.{pcl}"
+    # -r restore (stdin image -> partition). Without -r partclone tries to "backup" to the device.
     script = (
         f"curl -fsS --max-time 0 {shlex.quote(url)} | zstd -d | "
-        f"{bin_name} -b -s - -o {shlex.quote(dest)}"
+        f"{bin_name} -r -b -s - -o {shlex.quote(dest)}"
     )
     subprocess.check_call(["bash", "-c", script])
 
@@ -100,11 +101,16 @@ def dd_restore(src: Path, device: str, offset: int, size: int, zstd: bool = True
 def partclone_restore(pcl: str, src: Path, dest: str, zstd: bool = True) -> None:
     bin_name = f"partclone.{pcl}"
     if zstd:
-        script = f"zstd -d -c {src!s} | {bin_name} -b -s - -o {dest}"
+        script = f"zstd -d -c {src!s} | {bin_name} -r -b -s - -o {dest}"
         subprocess.check_call(["bash", "-c", script])
     else:
         with open(src, "rb") as f:
-            subprocess.check_call([bin_name, "-b", "-s", "-", "-o", dest], stdin=f)
+            subprocess.check_call([bin_name, "-r", "-b", "-s", "-", "-o", dest], stdin=f)
+
+
+def refresh_partition_table(disk: str) -> None:
+    subprocess.run(["partprobe", disk], check=False, stderr=subprocess.DEVNULL)
+    subprocess.run(["blockdev", "--rereadpt", disk], check=False, stderr=subprocess.DEVNULL)
 
 
 def restore_disk(disk: str, manifest: dict, store: Path) -> None:
@@ -113,9 +119,12 @@ def restore_disk(disk: str, manifest: dict, store: Path) -> None:
 
     for art in groups["instead_of_partition_table"]:
         dd_restore(store / art["artifact"], disk, art["offset_bytes"], art["size_bytes"])
+    if groups["instead_of_partition_table"]:
+        refresh_partition_table(disk)
 
     if not groups["instead_of_partition_table"]:
         sfdisk_restore(disk, manifest.get("partition_table_dump") or "")
+        refresh_partition_table(disk)
 
     for art in groups["after_partition_table"]:
         if art.get("kind") == "raw":
@@ -123,6 +132,8 @@ def restore_disk(disk: str, manifest: dict, store: Path) -> None:
         else:
             tgt = _map_part_device(manifest.get("source_disk", ""), disk, art["device"])
         dd_restore(store / art["artifact"], tgt, art["offset_bytes"], art["size_bytes"])
+
+    refresh_partition_table(disk)
 
     for vol in manifest.get("volumes") or []:
         dev = _map_part_device(manifest.get("source_disk", ""), disk, vol["device"])
@@ -149,14 +160,19 @@ def restore_disk_streaming(
     for art in groups["instead_of_partition_table"]:
         url = download_url(server, port, image, art["artifact"], mac)
         dd_restore_url(url, disk, art["offset_bytes"])
+    if groups["instead_of_partition_table"]:
+        refresh_partition_table(disk)
 
     if not groups["instead_of_partition_table"]:
         sfdisk_restore(disk, manifest.get("partition_table_dump") or "")
+        refresh_partition_table(disk)
 
     for art in groups["after_partition_table"]:
         tgt = disk if art.get("kind") == "raw" else _map_part_device(src, disk, art["device"])
         url = download_url(server, port, image, art["artifact"], mac)
         dd_restore_url(url, tgt, art["offset_bytes"])
+
+    refresh_partition_table(disk)
 
     for vol in manifest.get("volumes") or []:
         dev = _map_part_device(src, disk, vol["device"])
