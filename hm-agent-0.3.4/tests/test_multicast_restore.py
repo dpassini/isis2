@@ -21,6 +21,18 @@ class TestMulticastHelpers(unittest.TestCase):
         with self.assertRaises(ValueError):
             restore.MulticastConfig("both", "x" * 20)
 
+    def test_udpcast_sender_waits_for_receivers(self):
+        cfg = restore.MulticastConfig("sender", "x" * 20, interface="enp0s3")
+        args = restore._udpcast_sender_args(cfg)
+        self.assertIn("--min-receivers 0", args)
+        self.assertNotIn("autostart", args)
+
+    def test_udpcast_sender_broadcast_env(self):
+        cfg = restore.MulticastConfig(
+            "sender", "x" * 20, interface="eth0", broadcast=True
+        )
+        self.assertIn("--broadcast", restore._udpcast_sender_args(cfg))
+
 
 if __name__ == "__main__":
     unittest.main()

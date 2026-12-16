@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.5
+- Multicast sender: **`--min-receivers 0`** and drop **`--autostart 1`** so udpcast waits
+  **`min-wait`/`max-wait`** instead of exiting in ~2s with “No participants”.
+- Fail restore when **`udp-sender`** logs “No participants” (no false **`done`**).
+- Optional **`HM_MCAST_BROADCAST=1`** adds sender **`--broadcast`** (some VM/hypervisor labs).
+
 ## 0.3.4
 - Multicast sender: drop **`--fec`** (breaks rendezvous with Debian `udp-receiver`); use
   **`udp-sender --pipe`** so `curl` starts only after receivers connect; **`--autostart 1`**.

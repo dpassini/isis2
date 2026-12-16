@@ -178,10 +178,12 @@ def _openssl_encrypt_filter() -> str:
 
 def _udpcast_sender_args(cfg: "MulticastConfig") -> str:
     iface = shlex.quote(cfg.interface)
-    # No --fec: stock Debian udp-receiver cannot join an FEC sender (stalls forever).
+    # No --fec (receiver cannot join). min-receivers 0: wait min/max-wait, then cast to
+    # whoever appeared (default min-receivers=1 exits in ~2s with "No participants").
+    extra = " --broadcast" if cfg.broadcast else ""
     return (
-        f"--nokbd --interface {iface} "
-        f"--min-wait {cfg.min_wait} --max-wait {cfg.max_wait} --autostart 1"
+        f"--nokbd --interface {iface}{extra} --min-receivers 0 "
+        f"--min-wait {cfg.min_wait} --max-wait {cfg.max_wait}"
     )
 
 
@@ -199,6 +201,7 @@ class MulticastConfig:
         max_wait: int = 80,
         interface: str = "eth0",
         portbase: int = 9000,
+        broadcast: bool = False,
     ) -> None:
         if role not in ("sender", "receiver"):
             raise ValueError("role must be sender or receiver")
@@ -208,6 +211,7 @@ class MulticastConfig:
         self.max_wait = max_wait
         self.interface = interface
         self.portbase = portbase
+        self.broadcast = broadcast
 
 
 def _run_bash(script: str, env: dict | None = None) -> None:
@@ -233,7 +237,10 @@ def mcast_sender_artifact(url: str, apply_stdin: str, cfg: MulticastConfig, roun
     )
     script = (
         f"set -euo pipefail; "
-        f"udp-sender {ucast} --portbase {port} --pipe {shlex.quote(data_pipe)}"
+        f"log=$(mktemp); trap 'rm -f \"$log\"' EXIT; "
+        f"udp-sender {ucast} --portbase {port} --pipe {shlex.quote(data_pipe)} 2>\"$log\" "
+        f"|| {{ cat \"$log\" >&2; exit 1; }}; "
+        f"if grep -q 'No participants' \"$log\"; then cat \"$log\" >&2; exit 1; fi"
     )
     _run_bash(script, {"HM_MCAST_PASS": cfg.passphrase})
 
@@ -414,6 +421,7 @@ def main(argv: list[str] | None = None) -> int:
     if len(args) >= 11 and args[0] == "--multicast":
         _, role, disk, manifest_s, server, port, image, mac, mcast_pass, min_w, max_w = args[:11]
         iface = args[11] if len(args) > 11 else "eth0"
+        use_bcast = os.environ.get("HM_MCAST_BROADCAST", "").strip() in ("1", "true", "yes")
         manifest = load_manifest(manifest_s)
         cfg = MulticastConfig(
             role=role,
@@ -421,6 +429,7 @@ def main(argv: list[str] | None = None) -> int:
             min_wait=int(min_w),
             max_wait=int(max_w),
             interface=iface,
+            broadcast=use_bcast,
         )
         try:
             restore_disk_multicast(disk, manifest, server, port, image, mac, cfg)

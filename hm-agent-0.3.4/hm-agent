@@ -363,6 +363,11 @@ act_multicast_download() {
   mpath="$(mktemp /var/tmp/hm-manifest.XXXXXX.json)"
   iface="$(primary_iface)"
   say "multicast_download role=$MCAST_ROLE image='$IMAGE' -> $DISK (iface=${iface:-?})"
+  if [[ "$MCAST_ROLE" == sender ]]; then
+    say "sender: PXE receivers first; each artifact waits min=${MCAST_MIN_WAIT}s max=${MCAST_MAX_WAIT}s for udpcast"
+  else
+    say "receiver: udpcast --nokbd (progress in kernel log only; round 0 is dd head, not partclone TUI)"
+  fi
   download_file "manifest.json" "$mpath" || { rm -f "$mpath"; say "manifest download failed"; return 1; }
   while IFS= read -r line; do say "plan: $line"; done < <(hm-linux-restore --plan "$mpath")
   hm-linux-restore --multicast "$MCAST_ROLE" "$DISK" "$mpath" "$SERVER" "$PORT" "$IMAGE" "$MAC" \
