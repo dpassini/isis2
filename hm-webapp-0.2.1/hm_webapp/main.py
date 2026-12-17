@@ -354,11 +354,22 @@ def group_remove_member(group_id: int, host_id: int, conn=Depends(get_conn),
 @app.post("/groups/{group_id}/deploy")
 def group_deploy(group_id: int, image: str = Form(...), disk: str = Form(...),
                  after: str = Form("reboot"), min_wait: int = Form(20), max_wait: int = Form(80),
+                 sender_delay: int = Form(120),
+                 mcast_broadcast: str = Form(""),
                  conn=Depends(get_conn), user: str = Depends(require_ui)):
     try:
         with db.tx(conn):
             sid = multicast.start_multicast_deploy(
-                conn, group_id, image, disk, after=after, min_wait=min_wait, max_wait=max_wait, user=user
+                conn,
+                group_id,
+                image,
+                disk,
+                after=after,
+                min_wait=min_wait,
+                max_wait=max_wait,
+                sender_delay=sender_delay,
+                mcast_broadcast=bool(mcast_broadcast),
+                user=user,
             )
     except (core.ValidationError, core.NotFound) as e:
         return back(f"/groups/{group_id}", err=str(e))

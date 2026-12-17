@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2
+- Multicast deploy: **sender start delay** (default 120s) and **udpcast lab mode** checkbox
+  (default on): sender `--broadcast` + `--ttl 1` on both sides for VirtualBox internal network.
+
 ## 0.2.1
 - Reject queuing `multicast_download` from the per-host form (use Deploy groups only).
 - Multicast deploy: action status **`missed`** for hosts that never join before the sender

@@ -176,20 +176,29 @@ def _openssl_encrypt_filter() -> str:
     return f"openssl enc -{OPENSSL_ENC} -pbkdf2 -salt -pass env:HM_MCAST_PASS"
 
 
+def _udpcast_lab_extra(cfg: "MulticastConfig") -> str:
+    """VirtualBox intnet / broken multicast: broadcast data + TTL=1 rdv on both sides."""
+    if not cfg.broadcast:
+        return ""
+    return " --ttl 1"
+
+
 def _udpcast_sender_args(cfg: "MulticastConfig") -> str:
     iface = shlex.quote(cfg.interface)
     # No --fec (receiver cannot join). min-receivers 0: wait min/max-wait, then cast to
     # whoever appeared (default min-receivers=1 exits in ~2s with "No participants").
+    lab = _udpcast_lab_extra(cfg)
     extra = " --broadcast" if cfg.broadcast else ""
     return (
-        f"--nokbd --interface {iface}{extra} --min-receivers 0 "
+        f"--nokbd --interface {iface}{extra}{lab} --min-receivers 0 "
         f"--min-wait {cfg.min_wait} --max-wait {cfg.max_wait}"
     )
 
 
 def _udpcast_receiver_args(cfg: "MulticastConfig") -> str:
     iface = shlex.quote(cfg.interface)
-    return f"--nokbd --interface {iface}"
+    lab = _udpcast_lab_extra(cfg)
+    return f"--nokbd --interface {iface}{lab}"
 
 
 class MulticastConfig:
@@ -235,14 +244,25 @@ def mcast_sender_artifact(url: str, apply_stdin: str, cfg: MulticastConfig, roun
         f"tee >(zstd -d | {apply_stdin}) | "
         f"{_openssl_encrypt_filter()}"
     )
+    print(
+        f"[hm-linux-restore] multicast sender round {round_idx} portbase {port} "
+        f"(wait receivers {cfg.min_wait}-{cfg.max_wait}s)",
+        flush=True,
+    )
     script = (
         f"set -euo pipefail; "
         f"log=$(mktemp); trap 'rm -f \"$log\"' EXIT; "
-        f"udp-sender {ucast} --portbase {port} --pipe {shlex.quote(data_pipe)} 2>\"$log\" "
+        f"udp-sender {ucast} --portbase {port} --pipe {shlex.quote(data_pipe)} "
+        f"2> >(tee -a \"$log\" >&2) "
         f"|| {{ cat \"$log\" >&2; exit 1; }}; "
         f"if grep -q 'No participants' \"$log\"; then cat \"$log\" >&2; exit 1; fi"
     )
     _run_bash(script, {"HM_MCAST_PASS": cfg.passphrase})
+
+
+def _receiver_wait_timeout(cfg: MulticastConfig) -> int:
+    """Fail instead of blocking forever when the sender never casts this round."""
+    return max(300, cfg.min_wait + cfg.max_wait + 180)
 
 
 def mcast_receiver_artifact(apply_stdin: str, cfg: MulticastConfig, round_idx: int) -> None:
@@ -251,8 +271,15 @@ def mcast_receiver_artifact(apply_stdin: str, cfg: MulticastConfig, round_idx: i
     port = cfg.portbase + round_idx * 10
     ucast = _udpcast_receiver_args(cfg)
     pipe = f"{_openssl_decrypt_pipe()} | zstd -d | {apply_stdin}"
+    secs = _receiver_wait_timeout(cfg)
+    print(
+        f"[hm-linux-restore] multicast receiver round {round_idx} portbase {port} "
+        f"(timeout {secs}s waiting for sender)",
+        flush=True,
+    )
     script = (
         f"set -euo pipefail; "
+        f"timeout --signal=TERM --kill-after=60 {secs} "
         f"udp-receiver {ucast} --portbase {port} "
         f"--pipe {shlex.quote(pipe)}"
     )
@@ -421,7 +448,11 @@ def main(argv: list[str] | None = None) -> int:
     if len(args) >= 11 and args[0] == "--multicast":
         _, role, disk, manifest_s, server, port, image, mac, mcast_pass, min_w, max_w = args[:11]
         iface = args[11] if len(args) > 11 else "eth0"
-        use_bcast = os.environ.get("HM_MCAST_BROADCAST", "").strip() in ("1", "true", "yes")
+        use_bcast = os.environ.get("HM_MCAST_BROADCAST", "").strip() in (
+            "1",
+            "true",
+            "yes",
+        )
         manifest = load_manifest(manifest_s)
         cfg = MulticastConfig(
             role=role,
@@ -431,6 +462,12 @@ def main(argv: list[str] | None = None) -> int:
             interface=iface,
             broadcast=use_bcast,
         )
+        if use_bcast:
+            print(
+                "[hm-linux-restore] udpcast lab mode: sender --broadcast, both --ttl 1 "
+                "(use for VirtualBox internal network)",
+                flush=True,
+            )
         try:
             restore_disk_multicast(disk, manifest, server, port, image, mac, cfg)
         except (ValueError, RuntimeError, subprocess.CalledProcessError) as e:

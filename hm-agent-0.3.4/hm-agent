@@ -42,6 +42,8 @@ MCAST_ROLE="${P[role]:-}"
 MCAST_PASS="${P[mcast_pass]:-}"
 MCAST_MIN_WAIT="${P[min_wait]:-20}"
 MCAST_MAX_WAIT="${P[max_wait]:-80}"
+MCAST_SENDER_DELAY="${P[sender_delay]:-0}"
+MCAST_BROADCAST="${P[mcast_broadcast]:-}"
 POLL=5
 CUR_ID=""
 MAC=""
@@ -75,6 +77,22 @@ setup_dns() {
   # shellcheck disable=SC2086
   [[ -n "$dns" ]] && printf 'nameserver %s\n' $dns > /etc/resolv.conf
   return 0
+}
+
+# Shared squashfs => same DUID without ClientIdentifier=mac; duplicate IP breaks HTTP + udpcast.
+warn_duplicate_ipv4() {
+  [[ -n "${HM_TEST:-}" ]] && return 0
+  command -v arping >/dev/null 2>&1 || return 0
+  local iface ip
+  iface="$(primary_iface)"
+  [[ -n "${iface:-}" ]] || return 0
+  ip="$(ip -o -4 addr show dev "$iface" scope global 2>/dev/null | awk '{print $4}' | cut -d/ -f1)"
+  [[ -n "$ip" ]] || return 0
+  if arping -D -q -c 3 -w 3 -I "$iface" "$ip" 2>/dev/null; then
+    return 0
+  fi
+  say "WARNING: another host is using $ip on $iface (stale DHCP lease or duplicate client-id)"
+  say "WARNING: fix /etc/systemd/network/20-wired.network [DHCPv4] ClientIdentifier=mac then reboot"
 }
 
 # api <endpoint> [extra curl args]  -> prints the response body
@@ -362,12 +380,21 @@ act_multicast_download() {
   local mpath iface
   mpath="$(mktemp /var/tmp/hm-manifest.XXXXXX.json)"
   iface="$(primary_iface)"
-  say "multicast_download role=$MCAST_ROLE image='$IMAGE' -> $DISK (iface=${iface:-?})"
+  local ipv4=""
+  if [[ -n "${iface:-}" ]]; then
+    ipv4="$(ip -o -4 addr show dev "$iface" 2>/dev/null | awk '{print $4}' | head -1)"
+  fi
+  say "multicast_download role=$MCAST_ROLE image='$IMAGE' -> $DISK (iface=${iface:-?} ip=${ipv4:-none})"
   if [[ "$MCAST_ROLE" == sender ]]; then
-    say "sender: PXE receivers first; each artifact waits min=${MCAST_MIN_WAIT}s max=${MCAST_MAX_WAIT}s for udpcast"
+    say "sender: PXE all receivers first; each artifact waits min=${MCAST_MIN_WAIT}s max=${MCAST_MAX_WAIT}s for udpcast"
+    if [[ "${MCAST_SENDER_DELAY:-0}" =~ ^[0-9]+$ ]] && (( MCAST_SENDER_DELAY > 0 )); then
+      say "sender: sleeping ${MCAST_SENDER_DELAY}s so receivers can reach udp-receiver"
+      sleep "$MCAST_SENDER_DELAY"
+    fi
   else
     say "receiver: udpcast --nokbd (progress in kernel log only; round 0 is dd head, not partclone TUI)"
   fi
+  [[ "$MCAST_BROADCAST" == 1 || "$MCAST_BROADCAST" == true ]] && export HM_MCAST_BROADCAST=1
   download_file "manifest.json" "$mpath" || { rm -f "$mpath"; say "manifest download failed"; return 1; }
   while IFS= read -r line; do say "plan: $line"; done < <(hm-linux-restore --plan "$mpath")
   hm-linux-restore --multicast "$MCAST_ROLE" "$DISK" "$mpath" "$SERVER" "$PORT" "$IMAGE" "$MAC" \
@@ -434,6 +461,8 @@ handle_dispatch() {
   MCAST_PASS="${R[mcast_pass]:-}"
   MCAST_MIN_WAIT="${R[min_wait]:-20}"
   MCAST_MAX_WAIT="${R[max_wait]:-80}"
+  MCAST_SENDER_DELAY="${R[sender_delay]:-0}"
+  MCAST_BROADCAST="${R[mcast_broadcast]:-}"
   say "received work: $a${id:+ #$id} ${d:+disk=$d }${i:+image=$i }${MCAST_ROLE:+ role=$MCAST_ROLE }(after: $af)"
   # defense in depth: the server validates too
   if [[ ! "$a" =~ ^(wait|shell|info|rescue|wipe|upload|download|multicast_download)$ ]] \
@@ -477,7 +506,12 @@ wait_loop() {
 # ------------------------------------------------------------ main
 say "agent $AGENT_VERSION starting: action=$ACTION${ACTION_ID:+ #$ACTION_ID} after=$AFTER server=${SERVER:-none}"
 
-if wait_for_network; then setup_dns; else say "WARNING: no network address after 60s"; fi
+if wait_for_network; then
+  setup_dns
+  warn_duplicate_ipv4
+else
+  say "WARNING: no network address after 60s"
+fi
 IFACE="$(primary_iface)"
 MAC="${P[mac]:-$(cat "/sys/class/net/${IFACE:-lo}/address" 2>/dev/null || echo unknown)}"
 say "interface=${IFACE:-?} mac=$MAC"

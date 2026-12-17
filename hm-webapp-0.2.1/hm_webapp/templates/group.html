@@ -55,7 +55,9 @@
     finishes are marked <strong>missed</strong>; install errors stay <strong>failed</strong>.
     Each host zeros the first 2 MiB of the disk,
     fetches the manifest over HTTP, replays partition layout locally, then joins one udpcast round per artifact.
-    Stream is encrypted with a per-session passphrase (not stored in the event log).</p>
+    Stream is encrypted with a per-session passphrase (not stored in the event log).
+    Each host must have a <strong>unique IP</strong> on the same L2 network (duplicate DHCP leases
+    break udpcast).</p>
   <form method="post" action="/groups/{{ g.id }}/deploy" id="deployform">
     <label>Image name <input name="image" required placeholder="debian.img" pattern="[A-Za-z0-9._-]+"></label>
     <label>Target disk <input name="disk" required value="/dev/sda" pattern="/dev/.+"></label>
@@ -64,6 +66,14 @@
       –
       <input name="max_wait" type="number" value="80" min="0" max="3600" title="max-wait">
     </label>
+    <label>Sender start delay (seconds)
+      <input name="sender_delay" type="number" value="120" min="0" max="3600"
+             title="Sender sleeps after boot so receivers reach udp-receiver first">
+    </label>
+    <label><input name="mcast_broadcast" type="checkbox" value="1" checked>
+      VirtualBox / lab LAN: udpcast <code>--broadcast</code> + <code>--ttl 1</code>
+      (required on many <strong>Internal Network</strong> labs; all VMs must share the
+      same intnet name and have <strong>unique</strong> IPs)</label>
     <label>When finished
       <select name="after">
         {% for a in AFTER_CHOICES %}

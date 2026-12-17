@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.8
+- **DHCP**: `ClientIdentifier=mac` in `systemd-networkd` (PXE VMs shared one DUID from the
+  squashfs and all got the same lease). Loopback-only `/etc/network/interfaces`.
+- **`hm-agent`**: warn at boot if another host answers ARP for our IPv4.
+
+## 0.3.7
+- Lab / VirtualBox internal network: with **`HM_MCAST_BROADCAST`**, receivers also get
+  **`--ttl 1`** (broadcast rendezvous) plus sender **`--broadcast`**.
+- **`udp-sender`** stderr tee’d to the console/journal while running.
+
+## 0.3.6
+- Multicast receiver: **`timeout`** around **`udp-receiver`** (~max-wait + 3 min) so hosts fail
+  instead of waiting forever when the sender never casts.
+- Per-round **`hm-linux-restore`** log lines (portbase, wait/timeout).
+- **`hm.sender_delay`** / **`hm.mcast_broadcast`** from deploy (webapp 0.2.2+).
+
 ## 0.3.5
 - Multicast sender: **`--min-receivers 0`** and drop **`--autostart 1`** so udpcast waits
   **`min-wait`/`max-wait`** instead of exiting in ~2s with “No participants”.

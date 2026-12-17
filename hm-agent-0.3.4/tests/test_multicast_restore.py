@@ -31,7 +31,20 @@ class TestMulticastHelpers(unittest.TestCase):
         cfg = restore.MulticastConfig(
             "sender", "x" * 20, interface="eth0", broadcast=True
         )
-        self.assertIn("--broadcast", restore._udpcast_sender_args(cfg))
+        args = restore._udpcast_sender_args(cfg)
+        self.assertIn("--broadcast", args)
+        self.assertIn("--ttl 1", args)
+
+    def test_udpcast_receiver_lab_ttl(self):
+        cfg = restore.MulticastConfig(
+            "receiver", "x" * 20, interface="eth0", broadcast=True
+        )
+        self.assertIn("--ttl 1", restore._udpcast_receiver_args(cfg))
+        self.assertNotIn("--broadcast", restore._udpcast_receiver_args(cfg))
+
+    def test_receiver_wait_timeout(self):
+        cfg = restore.MulticastConfig("receiver", "x" * 20, min_wait=20, max_wait=80)
+        self.assertEqual(restore._receiver_wait_timeout(cfg), 300)
 
 
 if __name__ == "__main__":

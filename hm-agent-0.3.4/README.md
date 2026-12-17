@@ -62,7 +62,9 @@ UEFI relies on ESP in `volumes` (vfat partclone) plus GPT head image; re-test af
 restore works. **`wipe`** zero-fills every local whole-disk device (not a single-disk action).
 **`multicast_download`** (with hm-webapp deploy groups): sender pulls each artifact from the
 server and fans out over udpcast while applying locally. Requires same VLAN and hm-webapp 0.2.0+.
-LUKS/Windows/BitLocker not handled.
+Every VM must have a **unique IP** (image 0.3.8+ uses DHCP `ClientIdentifier=mac` so PXE
+clones do not all receive the same lease). VirtualBox internal networks: enable lab/broadcast
+mode in the deploy group form. LUKS/Windows/BitLocker not handled.
 
 ## Testing
 

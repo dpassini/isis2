@@ -320,6 +320,8 @@ def action_params(act) -> dict:
         "mcast_pass",
         "min_wait",
         "max_wait",
+        "sender_delay",
+        "mcast_broadcast",
         "session_id",
     ):
         if args.get(key) is not None and args.get(key) != "":

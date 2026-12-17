@@ -87,6 +87,8 @@ def start_multicast_deploy(
     after: str = "reboot",
     min_wait: int = 20,
     max_wait: int = 80,
+    sender_delay: int = 120,
+    mcast_broadcast: bool = False,
     user: str = "",
 ) -> int:
     """Queue multicast_download on every group member; returns session id."""
@@ -104,6 +106,7 @@ def start_multicast_deploy(
         raise ValidationError("A valid image name is required.")
     min_wait = max(0, min(int(min_wait), 600))
     max_wait = max(min_wait, min(int(max_wait), 3600))
+    sender_delay = max(0, min(int(sender_delay), 3600))
     mcast_pass = secrets.token_urlsafe(18)
 
     cur = conn.execute(
@@ -123,6 +126,10 @@ def start_multicast_deploy(
             "min_wait": min_wait,
             "max_wait": max_wait,
         }
+        if mcast_broadcast:
+            args["mcast_broadcast"] = 1
+        if m["role"] == "sender" and sender_delay:
+            args["sender_delay"] = sender_delay
         aid = core.queue_action_with_args(
             conn, m["host_id"], "multicast_download", args, after=after, user=user
         )
