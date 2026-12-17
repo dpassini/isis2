@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.13
+- **`after=reboot`**: sync + kernel reboot mode **`c`** (cold-ish) before reboot — helps some
+  hypervisors; VirtualBox labs should still prefer **`after=poweroff`**.
+
 ## 0.3.12
 - Multicast partclone rounds: **`udp-sender`/`udp-receiver --no-progress`** and log-only
   stderr so udpcast `bytes=` lines do not paint over the ncurses TUI on tty1.

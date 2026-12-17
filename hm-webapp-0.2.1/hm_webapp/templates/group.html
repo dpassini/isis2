@@ -75,9 +75,11 @@
       (required on many <strong>Internal Network</strong> labs; all VMs must share the
       same intnet name and have <strong>unique</strong> IPs)</label>
     <label>When finished
+      <span class="hint">VirtualBox: use <strong>poweroff</strong> then start VMs — warm
+      <strong>reboot</strong> often breaks iPXE DHCP until a full power cycle.</span>
       <select name="after">
         {% for a in AFTER_CHOICES %}
-        <option value="{{ a }}" {{ "selected" if a == "reboot" }}>{{ a }}</option>
+        <option value="{{ a }}" {{ "selected" if a == "poweroff" }}>{{ a }}</option>
         {% endfor %}
       </select>
     </label>

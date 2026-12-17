@@ -91,6 +91,25 @@ class TestMulticast(unittest.TestCase):
         self.assertEqual(st[self.h2], "missed")
         self.assertEqual(st[self.h3], "missed")
 
+    def test_prefer_local_boot_after_deploy(self):
+        with db.tx(self.conn):
+            gid = multicast.create_group(self.conn, "g3", user="admin")
+            multicast.set_member(self.conn, gid, self.h1, "sender")
+            multicast.set_member(self.conn, gid, self.h2, "receiver")
+            sid = multicast.start_multicast_deploy(
+                self.conn, gid, "debian.img", "/dev/sda", user="admin"
+            )
+            self.conn.execute(
+                "UPDATE hosts SET default_boot='agent' WHERE id IN (?,?)",
+                (self.h1, self.h2),
+            )
+            multicast._prefer_local_boot_after_deploy(self.conn, sid)
+        for hid in (self.h1, self.h2):
+            row = self.conn.execute(
+                "SELECT default_boot FROM hosts WHERE id=?", (hid,)
+            ).fetchone()
+            self.assertEqual(row["default_boot"], "local")
+
 
 if __name__ == "__main__":
     unittest.main()

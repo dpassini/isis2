@@ -206,6 +206,20 @@ def finalize_sender_failed(conn: sqlite3.Connection, session_id: int, sender_act
     conn.execute("UPDATE multicast_sessions SET status='failed' WHERE id=?", (session_id,))
 
 
+def _prefer_local_boot_after_deploy(conn: sqlite3.Connection, session_id: int) -> None:
+    """Next PXE (if any) should sanboot the restored disk, not wait in the agent."""
+    for row in conn.execute(
+        "SELECT host_id FROM multicast_session_actions WHERE session_id=?", (session_id,)
+    ):
+        hid = int(row["host_id"])
+        cur = conn.execute(
+            "UPDATE hosts SET default_boot='local' WHERE id=? AND default_boot='agent'",
+            (hid,),
+        )
+        if cur.rowcount:
+            db.add_event(conn, hid, "Multicast session done: default boot set to local disk")
+
+
 def recompute_session_status(conn: sqlite3.Connection, session_id: int) -> None:
     rows = session_actions(conn, session_id)
     if not rows:
@@ -224,6 +238,8 @@ def recompute_session_status(conn: sqlite3.Connection, session_id: int) -> None:
     else:
         sess = "done"
     conn.execute("UPDATE multicast_sessions SET status=? WHERE id=?", (sess, session_id))
+    if sess == "done":
+        _prefer_local_boot_after_deploy(conn, session_id)
 
 
 def on_multicast_agent_status(

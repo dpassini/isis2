@@ -448,8 +448,19 @@ apply_after() {
   local after="$1" rc="$2"
   if (( rc != 0 )); then say "action failed; staying in the agent"; return 0; fi
   case "$after" in
-    reboot)   say "rebooting in 5s";    sleep 5; if [[ -n "${HM_TEST:-}" ]]; then echo "TEST: reboot"; exit 0; fi; systemctl reboot; sleep 60 ;;
-    poweroff) say "powering off in 5s"; sleep 5; if [[ -n "${HM_TEST:-}" ]]; then echo "TEST: poweroff"; exit 0; fi; systemctl poweroff; sleep 60 ;;
+    reboot)
+      say "rebooting in 5s (VirtualBox: use after=poweroff if iPXE loses DHCP on warm reboot)"
+      sleep 5
+      if [[ -n "${HM_TEST:-}" ]]; then echo "TEST: reboot"; exit 0; fi
+      sync
+      # Cold-ish reboot resets some virtual UNDI stacks; warm reboot can break the next PXE DHCP.
+      if [[ -w /proc/sys/kernel/reboot ]]; then
+        echo c > /proc/sys/kernel/reboot 2>/dev/null || true
+      fi
+      systemctl reboot
+      sleep 60
+      ;;
+    poweroff) say "powering off in 5s"; sleep 5; if [[ -n "${HM_TEST:-}" ]]; then echo "TEST: poweroff"; exit 0; fi; sync; systemctl poweroff; sleep 60 ;;
   esac
 }
 
