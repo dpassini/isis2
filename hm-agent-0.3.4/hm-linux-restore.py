@@ -7,6 +7,7 @@ import os
 import shlex
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -17,7 +18,8 @@ APPLY_ORDER = ("instead_of_partition_table", "after_partition_table", "after_vol
 # Match upload (`-c -s DEV -o -`). Do not pass `-b` (that is dev-to-dev mode, not batch).
 PARTCLONE_RESTORE_OPTS = "-r -s - -F -C -I"
 HEAD_WIPE_BYTES = 2 * 1024 * 1024
-OPENSSL_ENC = "aes-256-cbc"
+OPENSSL_CIPHER = "aes-256-cbc"
+_UDPCAST_PIPE_DIR = Path("/var/tmp/hm-udpcast-pipe")
 
 
 def load_manifest(path: str) -> dict:
@@ -169,11 +171,32 @@ def wipe_disk_head(disk: str, nbytes: int = HEAD_WIPE_BYTES) -> None:
 
 
 def _openssl_decrypt_pipe() -> str:
-    return f"openssl enc -d -{OPENSSL_ENC} -pbkdf2 -pass env:HM_MCAST_PASS"
+    c = shlex.quote(OPENSSL_CIPHER)
+    return f"openssl enc -d -cipher {c} -pbkdf2 -pass env:HM_MCAST_PASS"
 
 
 def _openssl_encrypt_filter() -> str:
-    return f"openssl enc -{OPENSSL_ENC} -pbkdf2 -salt -pass env:HM_MCAST_PASS"
+    c = shlex.quote(OPENSSL_CIPHER)
+    return f"openssl enc -cipher {c} -pbkdf2 -salt -pass env:HM_MCAST_PASS"
+
+
+def _materialize_udpcast_pipe(pipeline: str) -> Path:
+    """udpcast --pipe uses execvp(argv), not /bin/sh -c; pipelines need a script."""
+    _UDPCAST_PIPE_DIR.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(prefix="hm-pipe-", suffix=".sh", dir=_UDPCAST_PIPE_DIR)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write("#!/bin/bash\nset -euo pipefail\n")
+        f.write(pipeline)
+        if not pipeline.endswith("\n"):
+            f.write("\n")
+    path = Path(name)
+    path.chmod(0o700)
+    return path
+
+
+def _udpcast_pipe_cli(script: Path) -> str:
+    """Single --pipe value: executable argv for udpcast (bash + script path)."""
+    return f"/bin/bash {shlex.quote(str(script))}"
 
 
 def _udpcast_lab_extra(cfg: "MulticastConfig") -> str:
@@ -239,20 +262,23 @@ def mcast_sender_artifact(url: str, apply_stdin: str, cfg: MulticastConfig, roun
     port = cfg.portbase + round_idx * 10
     ucast = _udpcast_sender_args(cfg)
     # --pipe: curl runs only after receivers rendezvous (stdin|curl|udp-sender stalls).
-    data_pipe = (
+    pipeline = (
         f"curl -fsS --max-time 0 {shlex.quote(url)} | "
         f"tee >(zstd -d | {apply_stdin}) | "
         f"{_openssl_encrypt_filter()}"
     )
+    pipe_sh = _materialize_udpcast_pipe(pipeline)
+    pipe_arg = _udpcast_pipe_cli(pipe_sh)
     print(
         f"[hm-linux-restore] multicast sender round {round_idx} portbase {port} "
         f"(wait receivers {cfg.min_wait}-{cfg.max_wait}s)",
         flush=True,
     )
+    rm_pipe = shlex.quote(str(pipe_sh))
     script = (
         f"set -euo pipefail; "
-        f"log=$(mktemp); trap 'rm -f \"$log\"' EXIT; "
-        f"udp-sender {ucast} --portbase {port} --pipe {shlex.quote(data_pipe)} "
+        f"log=$(mktemp); trap 'rm -f \"$log\" {rm_pipe}' EXIT; "
+        f"udp-sender {ucast} --portbase {port} --pipe {shlex.quote(pipe_arg)} "
         f"2> >(tee -a \"$log\" >&2) "
         f"|| {{ cat \"$log\" >&2; exit 1; }}; "
         f"if grep -q 'No participants' \"$log\"; then cat \"$log\" >&2; exit 1; fi"
@@ -270,18 +296,21 @@ def mcast_receiver_artifact(apply_stdin: str, cfg: MulticastConfig, round_idx: i
         return
     port = cfg.portbase + round_idx * 10
     ucast = _udpcast_receiver_args(cfg)
-    pipe = f"{_openssl_decrypt_pipe()} | zstd -d | {apply_stdin}"
+    pipeline = f"{_openssl_decrypt_pipe()} | zstd -d | {apply_stdin}"
+    pipe_sh = _materialize_udpcast_pipe(pipeline)
+    pipe_arg = _udpcast_pipe_cli(pipe_sh)
     secs = _receiver_wait_timeout(cfg)
     print(
         f"[hm-linux-restore] multicast receiver round {round_idx} portbase {port} "
         f"(timeout {secs}s waiting for sender)",
         flush=True,
     )
+    rm_pipe = shlex.quote(str(pipe_sh))
     script = (
-        f"set -euo pipefail; "
+        f"set -euo pipefail; trap 'rm -f {rm_pipe}' EXIT; "
         f"timeout --signal=TERM --kill-after=60 {secs} "
         f"udp-receiver {ucast} --portbase {port} "
-        f"--pipe {shlex.quote(pipe)}"
+        f"--pipe {shlex.quote(pipe_arg)}"
     )
     _run_bash(script, {"HM_MCAST_PASS": cfg.passphrase})
 

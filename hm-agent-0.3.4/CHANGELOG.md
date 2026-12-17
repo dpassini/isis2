@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.9
+- Multicast: udpcast **`--pipe` runs `execvp` (no shell)** — wrap `curl|tee|openssl` and
+  `openssl|zstd|dd` in **`/bin/bash` scripts** (fixes `curl: Could not resolve host: tee` and
+  `openssl enc: Extra (unknown) options`).
+- OpenSSL **`enc -cipher aes-256-cbc`** for Trixie/OpenSSL 3.
+
 ## 0.3.8
 - **DHCP**: `ClientIdentifier=mac` in `systemd-networkd` (PXE VMs shared one DUID from the
   squashfs and all got the same lease). Loopback-only `/etc/network/interfaces`.

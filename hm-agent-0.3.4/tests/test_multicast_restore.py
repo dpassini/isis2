@@ -16,6 +16,17 @@ spec.loader.exec_module(restore)
 class TestMulticastHelpers(unittest.TestCase):
     def test_openssl_pipe_contains_env_pass(self):
         self.assertIn("HM_MCAST_PASS", restore._openssl_decrypt_pipe())
+        self.assertIn("-cipher", restore._openssl_decrypt_pipe())
+
+    def test_udpcast_pipe_is_bash_script(self):
+        p = restore._materialize_udpcast_pipe("cat")
+        try:
+            self.assertTrue(p.exists())
+            cli = restore._udpcast_pipe_cli(p)
+            self.assertTrue(cli.startswith("/bin/bash "))
+            self.assertIn("hm-pipe-", p.name)
+        finally:
+            p.unlink(missing_ok=True)
 
     def test_mcast_config_roles(self):
         with self.assertRaises(ValueError):
