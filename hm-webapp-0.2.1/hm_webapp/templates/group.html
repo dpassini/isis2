@@ -49,6 +49,33 @@
   </form>
 </section>
 
+<section>
+  <h2>Queue action on all members</h2>
+  <p class="muted">Same actions as on a single host page (except multicast). Runs when each member
+    is in the agent or on its next PXE boot.</p>
+  {% if g.members %}
+  <form method="post" action="/groups/{{ g.id }}/actions" id="groupactionform">
+    <label>Action
+      <select name="action" id="g_action">
+        {% for a in HOST_QUEUE_ACTIONS %}<option value="{{ a }}">{{ a }}</option>{% endfor %}
+      </select>
+    </label>
+    <label id="g_row_disk">Disk <input name="disk" id="g_disk" value="/dev/sda" pattern="/dev/.+"></label>
+    <label id="g_row_image">Image name <input name="image" id="g_image" placeholder="debian.img" pattern="[A-Za-z0-9._-]+"></label>
+    <label>When finished
+      <select name="after">
+        {% for a in AFTER_CHOICES %}
+        <option value="{{ a }}" {{ "selected" if a == "wait" }}>{{ a }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit">Queue on {{ g.members|length }} host(s)</button>
+  </form>
+  {% else %}
+  <p class="muted">Add members before queueing group actions.</p>
+  {% endif %}
+</section>
+
 <section class="danger">
   <h2>Multicast deploy</h2>
   <p class="muted">Queues <code>multicast_download</code> on every member. Hosts that never start before the sender
@@ -94,10 +121,29 @@
 </section>
 
 <script>
-document.getElementById('deployform').addEventListener('submit', function (e) {
-  if (!confirm('Start MULTICAST deploy on ALL members of {{ g.name }}?\\n\\nSender pulls from server; receivers must be on the same VLAN.')) {
-    e.preventDefault();
+(function () {
+  var needDisk = {{ NEEDS_DISK|list|tojson }}, needImage = {{ NEEDS_IMAGE|list|tojson }};
+  var gsel = document.getElementById('g_action');
+  if (gsel) {
+    function gsync() {
+      document.getElementById('g_row_disk').style.display = needDisk.indexOf(gsel.value) >= 0 ? '' : 'none';
+      document.getElementById('g_row_image').style.display = needImage.indexOf(gsel.value) >= 0 ? '' : 'none';
+    }
+    gsel.addEventListener('change', gsync); gsync();
+    document.getElementById('groupactionform').addEventListener('submit', function (e) {
+      var n = {{ g.members|length }};
+      if (gsel.value === 'wipe') {
+        if (!confirm('ERASE ALL LOCAL DISKS on ALL ' + n + ' members of {{ g.name }}?\\n\\nThis cannot be undone.')) e.preventDefault();
+      } else if (!confirm('Queue \"' + gsel.value + '\" on all ' + n + ' members of {{ g.name }}?')) {
+        e.preventDefault();
+      }
+    });
   }
-});
+  document.getElementById('deployform').addEventListener('submit', function (e) {
+    if (!confirm('Start MULTICAST deploy on ALL members of {{ g.name }}?\\n\\nSender pulls from server; receivers must be on the same VLAN.')) {
+      e.preventDefault();
+    }
+  });
+})();
 </script>
 {% endblock %}

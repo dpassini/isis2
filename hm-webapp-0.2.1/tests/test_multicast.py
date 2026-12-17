@@ -28,6 +28,20 @@ class TestMulticast(unittest.TestCase):
     def tearDown(self):
         self.conn.close()
 
+    def test_queue_wipe_on_group(self):
+        with db.tx(self.conn):
+            gid = multicast.create_group(self.conn, "lab", user="admin")
+            multicast.set_member(self.conn, gid, self.h1, "sender")
+            multicast.set_member(self.conn, gid, self.h2, "receiver")
+            aids = multicast.queue_action_on_group(
+                self.conn, gid, "wipe", after="wait", user="admin"
+            )
+        self.assertEqual(len(aids), 2)
+        rows = self.conn.execute(
+            "SELECT host_id, action FROM actions WHERE action='wipe' ORDER BY host_id"
+        ).fetchall()
+        self.assertEqual(len(rows), 2)
+
     def test_start_multicast_queues_sender_and_receivers(self):
         with db.tx(self.conn):
             gid = multicast.create_group(self.conn, "g1", user="admin")

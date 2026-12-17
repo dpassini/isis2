@@ -351,6 +351,29 @@ def group_remove_member(group_id: int, host_id: int, conn=Depends(get_conn),
     return back(f"/groups/{group_id}", msg="Member removed")
 
 
+@app.post("/groups/{group_id}/actions")
+def group_queue_action(
+    group_id: int,
+    action: str = Form(...),
+    disk: str = Form(""),
+    image: str = Form(""),
+    after: str = Form("wait"),
+    conn=Depends(get_conn),
+    user: str = Depends(require_ui),
+):
+    try:
+        with db.tx(conn):
+            aids = multicast.queue_action_on_group(
+                conn, group_id, action, disk=disk, image=image, after=after, user=user
+            )
+    except (core.ValidationError, core.NotFound) as e:
+        return back(f"/groups/{group_id}", err=str(e))
+    return back(
+        f"/groups/{group_id}",
+        msg=f"Queued {action} on {len(aids)} host(s) (after: {after})",
+    )
+
+
 @app.post("/groups/{group_id}/deploy")
 def group_deploy(group_id: int, image: str = Form(...), disk: str = Form(...),
                  after: str = Form("reboot"), min_wait: int = Form(20), max_wait: int = Form(80),

@@ -79,6 +79,27 @@ def remove_member(conn: sqlite3.Connection, group_id: int, host_id: int) -> None
     )
 
 
+def queue_action_on_group(
+    conn: sqlite3.Connection,
+    group_id: int,
+    action: str,
+    disk: str = "",
+    image: str = "",
+    after: str = "wait",
+    user: str = "",
+) -> list[int]:
+    """Queue the same action on every member (e.g. wipe entire lab)."""
+    g = get_group(conn, group_id)
+    if not g["members"]:
+        raise ValidationError("Group has no members.")
+    aids: list[int] = []
+    for m in g["members"]:
+        aids.append(
+            core.queue_action(conn, m["host_id"], action, disk, image, after=after, user=user)
+        )
+    return aids
+
+
 def start_multicast_deploy(
     conn: sqlite3.Connection,
     group_id: int,

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.4
+- Deploy groups: **queue an action on all members** (wipe, download, wait, shell, etc.) from the
+  group page.
+
 ## 0.2.3
 - Multicast deploy default **when finished → poweroff** (VirtualBox warm reboot iPXE/DHCP).
 - Successful multicast session sets each host **default boot → local disk**.
