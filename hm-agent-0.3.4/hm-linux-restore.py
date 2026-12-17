@@ -171,13 +171,12 @@ def wipe_disk_head(disk: str, nbytes: int = HEAD_WIPE_BYTES) -> None:
 
 
 def _openssl_decrypt_pipe() -> str:
-    c = shlex.quote(OPENSSL_CIPHER)
-    return f"openssl enc -d -cipher {c} -pbkdf2 -pass env:HM_MCAST_PASS"
+    # enc takes the cipher as -aes-256-cbc, not "-cipher aes-256-cbc" (OpenSSL 3).
+    return f"openssl enc -d -{OPENSSL_CIPHER} -pbkdf2 -pass env:HM_MCAST_PASS"
 
 
 def _openssl_encrypt_filter() -> str:
-    c = shlex.quote(OPENSSL_CIPHER)
-    return f"openssl enc -cipher {c} -pbkdf2 -salt -pass env:HM_MCAST_PASS"
+    return f"openssl enc -{OPENSSL_CIPHER} -pbkdf2 -salt -pass env:HM_MCAST_PASS"
 
 
 def _materialize_udpcast_pipe(pipeline: str) -> Path:
@@ -281,7 +280,8 @@ def mcast_sender_artifact(url: str, apply_stdin: str, cfg: MulticastConfig, roun
         f"udp-sender {ucast} --portbase {port} --pipe {shlex.quote(pipe_arg)} "
         f"2> >(tee -a \"$log\" >&2) "
         f"|| {{ cat \"$log\" >&2; exit 1; }}; "
-        f"if grep -q 'No participants' \"$log\"; then cat \"$log\" >&2; exit 1; fi"
+        f"if grep -q 'No participants' \"$log\"; then cat \"$log\" >&2; exit 1; fi; "
+        f"if grep -q 'Pipe process died' \"$log\"; then cat \"$log\" >&2; exit 1; fi"
     )
     _run_bash(script, {"HM_MCAST_PASS": cfg.passphrase})
 
