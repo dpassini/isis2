@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.12
+- Multicast partclone rounds: **`udp-sender`/`udp-receiver --no-progress`** and log-only
+  stderr so udpcast `bytes=` lines do not paint over the ncurses TUI on tty1.
+
 ## 0.3.11
 - Partclone restore: **`-N`** ncurses TUI on **`/dev/tty1`** during piped download/multicast
   (set **`HM_PARTCLONE_TUI=0`** to keep CLI-only progress).

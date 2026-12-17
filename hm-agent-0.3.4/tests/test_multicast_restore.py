@@ -40,6 +40,15 @@ class TestMulticastHelpers(unittest.TestCase):
         self.assertIn("--min-receivers 0", args)
         self.assertNotIn("autostart", args)
 
+    def test_udpcast_no_progress_during_partclone_tui(self):
+        cfg = restore.MulticastConfig("sender", "x" * 20)
+        quiet = restore._udpcast_sender_args(cfg, quiet=True)
+        self.assertIn("--no-progress", quiet)
+        dd = "dd of=/dev/sda bs=1M"
+        self.assertFalse(restore._udpcast_progress_quiet(dd))
+        pcl = "partclone.extfs -r -s - -o /dev/sda1"
+        self.assertTrue(restore._udpcast_progress_quiet(pcl))
+
     def test_udpcast_sender_broadcast_env(self):
         cfg = restore.MulticastConfig(
             "sender", "x" * 20, interface="eth0", broadcast=True

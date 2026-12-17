@@ -32,6 +32,15 @@ def _partclone_tty_redir() -> str:
     if not _partclone_tui_enabled():
         return ""
     return " 2>/dev/tty1"
+
+
+def _apply_uses_partclone(apply_stdin: str) -> bool:
+    return "partclone." in apply_stdin
+
+
+def _udpcast_progress_quiet(apply_stdin: str) -> bool:
+    """Keep udpcast byte counters off the console while partclone ncurses runs on tty1."""
+    return _partclone_tui_enabled() and _apply_uses_partclone(apply_stdin)
 HEAD_WIPE_BYTES = 2 * 1024 * 1024
 OPENSSL_CIPHER = "aes-256-cbc"
 _UDPCAST_PIPE_DIR = Path("/var/tmp/hm-udpcast-pipe")
@@ -231,22 +240,24 @@ def _udpcast_lab_extra(cfg: "MulticastConfig") -> str:
     return " --ttl 1"
 
 
-def _udpcast_sender_args(cfg: "MulticastConfig") -> str:
+def _udpcast_sender_args(cfg: "MulticastConfig", *, quiet: bool = False) -> str:
     iface = shlex.quote(cfg.interface)
     # No --fec (receiver cannot join). min-receivers 0: wait min/max-wait, then cast to
     # whoever appeared (default min-receivers=1 exits in ~2s with "No participants").
     lab = _udpcast_lab_extra(cfg)
     extra = " --broadcast" if cfg.broadcast else ""
+    prog = " --no-progress" if quiet else ""
     return (
-        f"--nokbd --interface {iface}{extra}{lab} --min-receivers 0 "
+        f"--nokbd --interface {iface}{extra}{lab}{prog} --min-receivers 0 "
         f"--min-wait {cfg.min_wait} --max-wait {cfg.max_wait}"
     )
 
 
-def _udpcast_receiver_args(cfg: "MulticastConfig") -> str:
+def _udpcast_receiver_args(cfg: "MulticastConfig", *, quiet: bool = False) -> str:
     iface = shlex.quote(cfg.interface)
     lab = _udpcast_lab_extra(cfg)
-    return f"--nokbd --interface {iface}{lab}"
+    prog = " --no-progress" if quiet else ""
+    return f"--nokbd --interface {iface}{lab}{prog}"
 
 
 class MulticastConfig:
@@ -285,7 +296,8 @@ def mcast_sender_artifact(url: str, apply_stdin: str, cfg: MulticastConfig, roun
         )
         return
     port = cfg.portbase + round_idx * 10
-    ucast = _udpcast_sender_args(cfg)
+    quiet_ucast = _udpcast_progress_quiet(apply_stdin)
+    ucast = _udpcast_sender_args(cfg, quiet=quiet_ucast)
     # --pipe: curl runs only after receivers rendezvous (stdin|curl|udp-sender stalls).
     pipeline = (
         f"curl -fsS --max-time 0 {shlex.quote(url)} | "
@@ -300,11 +312,12 @@ def mcast_sender_artifact(url: str, apply_stdin: str, cfg: MulticastConfig, roun
         flush=True,
     )
     rm_pipe = shlex.quote(str(pipe_sh))
+    ucast_err = '2>"$log"' if quiet_ucast else '2> >(tee -a "$log" >&2)'
     script = (
         f"set -euo pipefail; "
         f"log=$(mktemp); trap 'rm -f \"$log\" {rm_pipe}' EXIT; "
         f"udp-sender {ucast} --portbase {port} --pipe {shlex.quote(pipe_arg)} "
-        f"2> >(tee -a \"$log\" >&2) "
+        f"{ucast_err} "
         f"|| {{ cat \"$log\" >&2; exit 1; }}; "
         f"if grep -q 'No participants' \"$log\"; then cat \"$log\" >&2; exit 1; fi; "
         f"if grep -q 'Pipe process died' \"$log\"; then cat \"$log\" >&2; exit 1; fi"
@@ -321,7 +334,8 @@ def mcast_receiver_artifact(apply_stdin: str, cfg: MulticastConfig, round_idx: i
     if os.environ.get("HM_TEST"):
         return
     port = cfg.portbase + round_idx * 10
-    ucast = _udpcast_receiver_args(cfg)
+    quiet_ucast = _udpcast_progress_quiet(apply_stdin)
+    ucast = _udpcast_receiver_args(cfg, quiet=quiet_ucast)
     pipeline = f"{_openssl_decrypt_pipe()} | zstd -d | {apply_stdin}"
     pipe_sh = _materialize_udpcast_pipe(pipeline)
     pipe_arg = _udpcast_pipe_cli(pipe_sh)
@@ -332,11 +346,19 @@ def mcast_receiver_artifact(apply_stdin: str, cfg: MulticastConfig, round_idx: i
         flush=True,
     )
     rm_pipe = shlex.quote(str(pipe_sh))
+    if quiet_ucast:
+        prelude = "ulog=$(mktemp); "
+        trap_rm = f"trap 'rm -f {rm_pipe} \"$ulog\"' EXIT; "
+        ucast_err = '2>"$ulog"'
+    else:
+        prelude = ""
+        trap_rm = f"trap 'rm -f {rm_pipe}' EXIT; "
+        ucast_err = ""
     script = (
-        f"set -euo pipefail; trap 'rm -f {rm_pipe}' EXIT; "
+        f"set -euo pipefail; {prelude}{trap_rm}"
         f"timeout --signal=TERM --kill-after=60 {secs} "
         f"udp-receiver {ucast} --portbase {port} "
-        f"--pipe {shlex.quote(pipe_arg)}"
+        f"--pipe {shlex.quote(pipe_arg)} {ucast_err}"
     )
     _run_bash(script, {"HM_MCAST_PASS": cfg.passphrase})
 
