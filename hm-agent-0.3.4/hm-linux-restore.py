@@ -16,7 +16,22 @@ from urllib.parse import quote, urlencode
 APPLY_ORDER = ("instead_of_partition_table", "after_partition_table", "after_volumes")
 
 # Match upload (`-c -s DEV -o -`). Do not pass `-b` (that is dev-to-dev mode, not batch).
-PARTCLONE_RESTORE_OPTS = "-r -s - -F -C -I"
+# -N: ncurses TUI (stderr). Piped restores redirect partclone stderr to /dev/tty1.
+PARTCLONE_RESTORE_OPTS = "-r -s - -F -C -I -N"
+
+
+def _partclone_tui_enabled() -> bool:
+    return os.environ.get("HM_PARTCLONE_TUI", "1").strip().lower() not in (
+        "0",
+        "false",
+        "no",
+    )
+
+
+def _partclone_tty_redir() -> str:
+    if not _partclone_tui_enabled():
+        return ""
+    return " 2>/dev/tty1"
 HEAD_WIPE_BYTES = 2 * 1024 * 1024
 OPENSSL_CIPHER = "aes-256-cbc"
 _UDPCAST_PIPE_DIR = Path("/var/tmp/hm-udpcast-pipe")
@@ -93,6 +108,7 @@ def partclone_restore_argv(pcl: str, dest: str) -> list[str]:
         "-F",
         "-C",
         "-I",
+        "-N",
     ]
 
 
@@ -106,7 +122,7 @@ def partclone_restore_url(url: str, pcl: str, dest: str) -> None:
     bin_name = f"partclone.{pcl}"
     script = (
         f"curl -fsS --max-time 0 {shlex.quote(url)} | zstd -d | "
-        f"{bin_name} {PARTCLONE_RESTORE_OPTS} -o {shlex.quote(dest)}"
+        f"{bin_name} {PARTCLONE_RESTORE_OPTS} -o {shlex.quote(dest)}{_partclone_tty_redir()}"
     )
     try:
         subprocess.check_call(["bash", "-c", script])
@@ -145,11 +161,21 @@ def partclone_restore(pcl: str, src: Path, dest: str, zstd: bool = True) -> None
     bin_name = f"partclone.{pcl}"
     try:
         if zstd:
-            script = f"zstd -d -c {src!s} | {bin_name} {PARTCLONE_RESTORE_OPTS} -o {dest}"
+            script = (
+                f"zstd -d -c {src!s} | {bin_name} {PARTCLONE_RESTORE_OPTS} -o {dest}"
+                f"{_partclone_tty_redir()}"
+            )
             subprocess.check_call(["bash", "-c", script])
         else:
             with open(src, "rb") as f:
-                subprocess.check_call(partclone_restore_argv(pcl, dest), stdin=f)
+                err = open("/dev/tty1", "w") if _partclone_tui_enabled() else None
+                try:
+                    subprocess.check_call(
+                        partclone_restore_argv(pcl, dest), stdin=f, stderr=err
+                    )
+                finally:
+                    if err is not None:
+                        err.close()
     except subprocess.CalledProcessError:
         _hint_partclone_log()
         raise
@@ -325,7 +351,10 @@ def _dd_apply_stdin(device: str, offset: int) -> str:
 def _partclone_apply_stdin(pcl: str, dest: str) -> str:
     assert_block_dev(dest)
     bin_name = f"partclone.{pcl}"
-    return f"{bin_name} {PARTCLONE_RESTORE_OPTS} -o {shlex.quote(dest)}"
+    return (
+        f"{bin_name} {PARTCLONE_RESTORE_OPTS} -o {shlex.quote(dest)}"
+        f"{_partclone_tty_redir()}"
+    )
 
 
 def restore_disk_multicast(

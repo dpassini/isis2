@@ -392,7 +392,7 @@ act_multicast_download() {
       sleep "$MCAST_SENDER_DELAY"
     fi
   else
-    say "receiver: udpcast --nokbd (progress in kernel log only; round 0 is dd head, not partclone TUI)"
+    say "receiver: udpcast --nokbd; partclone volumes use ncurses on tty1 (round 0 is dd only)"
   fi
   [[ "$MCAST_BROADCAST" == 1 || "$MCAST_BROADCAST" == true ]] && export HM_MCAST_BROADCAST=1
   download_file "manifest.json" "$mpath" || { rm -f "$mpath"; say "manifest download failed"; return 1; }

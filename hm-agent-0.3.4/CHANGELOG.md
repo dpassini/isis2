@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.11
+- Partclone restore: **`-N`** ncurses TUI on **`/dev/tty1`** during piped download/multicast
+  (set **`HM_PARTCLONE_TUI=0`** to keep CLI-only progress).
+
 ## 0.3.10
 - Multicast OpenSSL: use **`enc -aes-256-cbc`** on **sender and receiver** (not **`-cipher`**).
 - Sender: fail the round if udpcast logs **Pipe process died**.

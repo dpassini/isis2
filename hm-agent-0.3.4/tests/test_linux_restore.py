@@ -35,6 +35,7 @@ class TestRestore(unittest.TestCase):
         argv = restore.partclone_restore_argv("extfs", "/dev/sda1")
         self.assertEqual(argv[0], "partclone.extfs")
         self.assertIn("-r", argv)
+        self.assertIn("-N", argv)
         self.assertNotIn("-b", argv)
         self.assertEqual(argv[argv.index("-o") + 1], "/dev/sda1")
 
