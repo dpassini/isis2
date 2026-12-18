@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.5
+- **Tasks** page (`/tasks`): all actions with filters (all / active / finished);
+  **Delete** removes a row from the database; cancel/mark-failed from the same page.
+
 ## 0.2.4
 - Deploy groups: **queue an action on all members** (wipe, download, wait, shell, etc.) from the
   group page.

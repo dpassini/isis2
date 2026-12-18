@@ -220,6 +220,23 @@ class TestActions(Base):
             core.cancel_action(self.conn, a2, "admin")           # stale dispatched -> failed
         self.assertEqual(self.status(a2), "failed")
 
+    def test_list_all_actions_and_delete(self):
+        a1 = self.queue("info")
+        a2 = self.queue("wipe", disk="/dev/sda")
+        with db.tx(self.conn):
+            core.agent_status(self.conn, MAC, "done", "ok", a1)
+        active = core.list_all_actions(self.conn, filter="active")
+        self.assertEqual([x["id"] for x in active], [a2])
+        all_rows = core.list_all_actions(self.conn, filter="all")
+        self.assertEqual(len(all_rows), 2)
+        self.assertTrue(all_rows[0]["host_name"])
+        self.assertEqual(all_rows[0]["host_id"], self.hid)
+        with db.tx(self.conn):
+            core.delete_action(self.conn, a1, "admin")
+        self.assertIsNone(
+            self.conn.execute("SELECT id FROM actions WHERE id=?", (a1,)).fetchone()
+        )
+
     def test_status_from_unknown_host(self):
         with self.assertRaises(core.NotFound):
             with db.tx(self.conn):

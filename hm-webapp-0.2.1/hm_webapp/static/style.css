@@ -11,6 +11,11 @@ body { margin: 0; background: var(--bg); color: var(--fg);
        font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
 header { display: flex; gap: .75rem; align-items: baseline; padding: .8rem 1.25rem;
          background: var(--card); border-bottom: 1px solid var(--line); }
+header nav { display: flex; gap: 1rem; margin-left: .5rem; }
+.filter-nav a { margin-right: .5rem; }
+.filter-nav a.active { font-weight: 700; text-decoration: none; color: var(--fg); }
+.task-actions form { margin-right: .25rem; }
+.small { font-size: .85rem; }
 .brand { font-weight: 700; font-size: 1.1rem; color: var(--fg); text-decoration: none; }
 main { max-width: 1150px; margin: 0 auto; padding: 1.25rem; }
 a { color: var(--accent); }

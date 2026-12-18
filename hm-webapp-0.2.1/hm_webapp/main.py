@@ -280,13 +280,40 @@ def host_queue_action(host_id: int, action: str = Form(...), disk: str = Form(""
 
 
 @app.post("/actions/{action_id}/cancel")
-def action_cancel(action_id: int, conn=Depends(get_conn), user: str = Depends(require_ui)):
+def action_cancel(action_id: int, next: str = Form("/"),
+                 conn=Depends(get_conn), user: str = Depends(require_ui)):
+    dest = next if next.startswith("/") else "/"
     try:
         with db.tx(conn):
             host_id = core.cancel_action(conn, action_id, user)
     except core.NotFound:
         raise HTTPException(404, "No such action")
+    if dest.startswith("/tasks"):
+        return back(dest, msg="Action updated")
     return back(f"/hosts/{host_id}", msg="Action updated")
+
+
+@app.get("/tasks", response_class=HTMLResponse)
+def tasks_list(request: Request, filter: str = "all", conn=Depends(get_conn),
+               user: str = Depends(require_ui)):
+    if filter not in ("all", "active", "done"):
+        filter = "all"
+    actions = core.list_all_actions(conn, filter=filter)
+    return templates.TemplateResponse(
+        request,
+        "tasks.html",
+        ctx(request, actions=actions, task_filter=filter),
+    )
+
+
+@app.post("/actions/{action_id}/delete")
+def action_delete(action_id: int, conn=Depends(get_conn), user: str = Depends(require_ui)):
+    try:
+        with db.tx(conn):
+            core.delete_action(conn, action_id, user)
+    except core.NotFound:
+        raise HTTPException(404, "No such action")
+    return back("/tasks", msg=f"Deleted task #{action_id}")
 
 
 @app.post("/hosts/{host_id}/delete")

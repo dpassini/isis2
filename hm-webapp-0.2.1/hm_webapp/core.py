@@ -287,6 +287,56 @@ def list_actions(conn, host_id, limit=20):
     return [action_view(r) for r in rows]
 
 
+ACTIVE_STATUSES = ("queued", "dispatched", "running")
+TERMINAL_STATUSES = ("done", "failed", "canceled", "missed")
+
+
+def list_all_actions(conn, limit: int = 500, filter: str = "all") -> list[dict]:
+    """All actions with host names (tasks page). filter: all|active|done"""
+    limit = max(1, min(int(limit), 2000))
+    base = (
+        "SELECT a.*, h.name AS host_name, h.mac AS host_mac "
+        "FROM actions a JOIN hosts h ON h.id = a.host_id "
+    )
+    if filter == "active":
+        placeholders = ",".join("?" * len(ACTIVE_STATUSES))
+        rows = conn.execute(
+            f"{base} WHERE a.status IN ({placeholders}) ORDER BY a.id DESC LIMIT ?",
+            (*ACTIVE_STATUSES, limit),
+        ).fetchall()
+    elif filter == "done":
+        placeholders = ",".join("?" * len(TERMINAL_STATUSES))
+        rows = conn.execute(
+            f"{base} WHERE a.status IN ({placeholders}) ORDER BY a.id DESC LIMIT ?",
+            (*TERMINAL_STATUSES, limit),
+        ).fetchall()
+    else:
+        rows = conn.execute(f"{base} ORDER BY a.id DESC LIMIT ?", (limit,)).fetchall()
+    out = []
+    for r in rows:
+        a = action_view(r)
+        a["host_name"] = r["host_name"]
+        a["host_mac"] = r["host_mac"]
+        out.append(a)
+    return out
+
+
+def delete_action(conn, action_id: int, user: str = "") -> int:
+    """Remove an action row (multicast_session_actions removed via FK CASCADE)."""
+    act = conn.execute("SELECT * FROM actions WHERE id=?", (action_id,)).fetchone()
+    if act is None:
+        raise NotFound(f"action {action_id}")
+    conn.execute("DELETE FROM actions WHERE id=?", (action_id,))
+    who = clean(user, 60) or "admin"
+    db.add_event(
+        conn,
+        act["host_id"],
+        f"Deleted {act['action']}#{action_id} (was {act['status']}) by {who}",
+        "warn",
+    )
+    return act["host_id"]
+
+
 def list_events(conn, host_id, limit=60):
     return [dict(r) for r in conn.execute(
         "SELECT * FROM events WHERE host_id=? ORDER BY id DESC LIMIT ?", (host_id, limit))]

@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Tasks - Host Manager{% endblock %}
+{% block content %}
+<h1>Tasks</h1>
+<p class="muted">All queued, in-flight, and finished actions across hosts.
+  <strong>Delete</strong> removes the row from the database (use
+  <strong>Cancel</strong> / <strong>Mark failed</strong> on active tasks if the agent should stop treating it as live work).</p>
+
+<p class="filter-nav">
+  <a href="/tasks?filter=all" {{ 'class="active"' if task_filter == 'all' }}>All</a>
+  <a href="/tasks?filter=active" {{ 'class="active"' if task_filter == 'active' }}>Active</a>
+  <span class="muted">(queued, dispatched, running)</span>
+  <a href="/tasks?filter=done" {{ 'class="active"' if task_filter == 'done' }}>Finished</a>
+  <span class="muted">(done, failed, canceled, missed)</span>
+</p>
+
+{% if not actions %}
+<p class="muted">No tasks in this view.</p>
+{% else %}
+<div class="scroll">
+<table>
+  <thead>
+    <tr>
+      <th>#</th><th>Host</th><th>Action</th><th>Args</th><th>After</th>
+      <th>Status</th><th>Created</th><th>Finished</th><th>Detail</th><th></th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for a in actions %}
+    <tr>
+      <td>{{ a.id }}</td>
+      <td><a href="/hosts/{{ a.host_id }}">{{ a.host_name }}</a><br><span class="mono muted">{{ a.host_mac }}</span></td>
+      <td>{{ a.action }}</td>
+      <td class="mono small">{{ a.args_text or "—" }}</td>
+      <td>{{ a.after }}</td>
+      <td><span class="badge st-{{ a.status }}">{{ a.status }}</span></td>
+      <td>{{ a.created|dt }}</td>
+      <td>{{ a.finished|dt }}</td>
+      <td class="small">{{ a.detail or "" }}</td>
+      <td class="task-actions">
+        {% if a.status in ("queued", "dispatched", "running") %}
+        <form method="post" action="/actions/{{ a.id }}/cancel" class="inline">
+          <input type="hidden" name="next" value="/tasks?filter={{ task_filter }}">
+          <button class="small" type="submit">{{ "Cancel" if a.status == "queued" else "Mark failed" }}</button>
+        </form>
+        {% endif %}
+        <form method="post" action="/actions/{{ a.id }}/delete" class="inline"
+              onsubmit="return confirm('Delete task #{{ a.id }} ({{ a.action }}) for {{ a.host_name }}? This cannot be undone.')">
+          <button class="small danger" type="submit">Delete</button>
+        </form>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% endblock %}
